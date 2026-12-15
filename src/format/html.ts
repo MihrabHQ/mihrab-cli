@@ -95,13 +95,13 @@ export function formatHtmlDashboard(opts: {
       <div>Qibla: ${qibla.bearing.toFixed(1)}° ${esc(qibla.compass)} ${esc(qibla.arrow)} (${qibla.distanceKm.toLocaleString('en-US')} km)</div>
       <div>Status: ${esc(statusDescription(day))}</div>
       <nav>
-        <a href="/api/today">JSON today</a>
-        <a href="/api/next">JSON next</a>
-        <a href="/api/week">JSON week</a>
-        <a href="/api/ramadan">Ramadan</a>
-        <a href="/calendar.ics">Subscribe .ics</a>
-        <a href="/feed.xml">RSS feed</a>
-        <a href="/metrics">Prometheus</a>
+        <a href="api/today">JSON today</a>
+        <a href="api/next">JSON next</a>
+        <a href="api/week">JSON week</a>
+        <a href="api/ramadan">Ramadan</a>
+        <a href="calendar.ics">Subscribe .ics</a>
+        <a href="feed.xml">RSS feed</a>
+        <a href="metrics">Prometheus</a>
       </nav>
     </footer>
   </main>

@@ -136,6 +136,8 @@ docker compose up -d
 
 Every endpoint defaults to your configured location and accepts query overrides (`?city=`, `?lat=&lon=`, `?authority=`, `?method=`, `?asr=`, `?clock=12h|24h`). Pass `--cors` (or `MIHRAB_CORS=1`) if browser dashboards on another origin fetch the API directly.
 
+For single-container push alerts, pass `--webhook <url>` (works with ntfy, Gotify, and Home Assistant webhooks, plus `--before <min>` and `--prayers <list>`). Pass `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) to opt into weekly background correction-list updates. See [docs/homelab.md](docs/homelab.md) for copy-paste configs for Home Assistant, Homepage, Glance, ntfy, Caddy, and Prometheus.
+
 ## Privacy & offline updates
 
 - **100% offline by default.** `mihrab` never guesses your location by IP, never phones home, and collects no analytics.

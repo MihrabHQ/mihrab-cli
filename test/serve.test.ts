@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
-import { createMihrabServer } from '../src/commands/serve.js';
+import { createMihrabServer, sendPrayerWebhook } from '../src/commands/serve.js';
 
 describe('homelab HTTP server (mihrab serve)', () => {
   const fixedNow = new Date('2026-12-15T10:00:00Z');
@@ -43,8 +43,8 @@ describe('homelab HTTP server (mihrab serve)', () => {
     const html = await res.text();
     assert.ok(html.includes('El Ghamri Home'));
     assert.ok(html.includes('Stockholm'));
-    assert.ok(html.includes('/calendar.ics'));
-    assert.ok(html.includes('/feed.xml'));
+    assert.ok(html.includes('href="calendar.ics"'));
+    assert.ok(html.includes('href="feed.xml"'));
     assert.ok(!html.includes('<script'));
   });
 
@@ -110,11 +110,53 @@ describe('homelab HTTP server (mihrab serve)', () => {
     assert.ok(metrics.includes('mihrab_prayer_timestamp_seconds{'));
   });
 
-  it('returns 404 for unknown paths and 400 for invalid dates', async () => {
+  it('returns 404 for unknown paths, 400 for invalid dates, and honours reverse-proxy headers & HEAD', async () => {
     const notFound = await fetch(`${baseUrl}/nope`);
     assert.equal(notFound.status, 404);
 
     const badDate = await fetch(`${baseUrl}/api/day/not-a-date`);
     assert.equal(badDate.status, 400);
+
+    const headRes = await fetch(`${baseUrl}/health`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    assert.equal(await headRes.text(), '');
+
+    const proxiedRss = await (
+      await fetch(`${baseUrl}/feed.xml?days=1`, {
+        headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'prayers.home.lan' },
+      })
+    ).text();
+    assert.ok(proxiedRss.includes('https://prayers.home.lan/api/day/2026-12-15'));
+  });
+
+  it('sends ntfy-compatible JSON webhook payload', async () => {
+    let capturedUrl = '';
+    let capturedInit: RequestInit | undefined;
+    const ok = await sendPrayerWebhook(
+      'https://ntfy.home.lan/prayers',
+      {
+        event: 'prayer',
+        title: 'El Ghamri Home',
+        prayer: 'maghrib',
+        label: 'Maghrib',
+        time: '14:54',
+        date: '2026-12-15',
+        place: 'Stockholm',
+        authority: 'sweden',
+        beforeMinutes: 10,
+        message: 'Maghrib in 10 min (14:54) in Stockholm',
+      },
+      async (url, init) => {
+        capturedUrl = String(url);
+        capturedInit = init;
+        return new Response('ok', { status: 200 });
+      },
+    );
+    assert.equal(ok, true);
+    assert.equal(capturedUrl, 'https://ntfy.home.lan/prayers');
+    assert.equal((capturedInit?.headers as Record<string, string>)['X-Title'], 'El Ghamri Home — Maghrib');
+    const body = JSON.parse(String(capturedInit?.body));
+    assert.equal(body.prayer, 'maghrib');
+    assert.equal(body.beforeMinutes, 10);
   });
 });

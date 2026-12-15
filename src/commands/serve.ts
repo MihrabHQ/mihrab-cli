@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { PRAYER_KEYS, type AsrChoice, type Authority } from 'mihrab-methods/core';
+import { PRAYER_KEYS, type AsrChoice, type Authority, type PrayerKey } from 'mihrab-methods/core';
 import type { ClockFormat, FallbackMethodId, MihrabConfig } from '../config.js';
 import { findRamadanSpan, hijriDateFor } from '../engine/hijri.js';
 import { computeQibla } from '../engine/qibla.js';
@@ -16,19 +16,80 @@ import {
   isValidIsoDate,
   todayForLocation,
 } from '../engine/schedule.js';
+import { createStyle } from '../format/ansi.js';
 import { formatCsv } from '../format/csv.js';
 import { formatHtmlDashboard } from '../format/html.js';
 import { formatIcs } from '../format/ics.js';
 import { formatRssFeed } from '../format/rss.js';
 import { parsePrayersArg } from './range.js';
+import { runSync } from './sync.js';
+import { findReachedPrayer } from './watch.js';
 
 export interface ServeOptions {
   host: string;
   port: number;
   title?: string;
+  baseUrl?: string;
   cors: boolean;
+  webhookUrl?: string;
+  beforeMinutes?: number;
+  prayers?: readonly PrayerKey[];
+  autoSync?: boolean;
   version: string;
   now?: () => Date;
+}
+
+export interface WebhookPayload {
+  event: 'prayer';
+  title: string;
+  prayer: PrayerKey;
+  label: string;
+  time: string;
+  date: string;
+  place: string;
+  authority: Authority | null;
+  beforeMinutes: number;
+  message: string;
+}
+
+export async function sendPrayerWebhook(
+  url: string,
+  payload: WebhookPayload,
+  fetchFn: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const res = await fetchFn(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Title': `${payload.title} — ${payload.label}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function resolvePublicBaseUrl(
+  req: http.IncomingMessage,
+  fallbackHost: string,
+  fallbackPort: number,
+  explicitBaseUrl?: string,
+): string {
+  if (explicitBaseUrl) {
+    return explicitBaseUrl.replace(/\/+$/, '');
+  }
+  const fwdProto = req.headers['x-forwarded-proto'];
+  const protoRaw = Array.isArray(fwdProto) ? fwdProto[0] : fwdProto;
+  const proto = protoRaw ? protoRaw.split(',')[0]!.trim().toLowerCase() : 'http';
+  const safeProto = proto === 'https' ? 'https' : 'http';
+
+  const fwdHost = req.headers['x-forwarded-host'];
+  const hostRaw = (Array.isArray(fwdHost) ? fwdHost[0] : fwdHost) || req.headers.host || `${fallbackHost}:${fallbackPort}`;
+  const host = hostRaw.split(',')[0]!.trim();
+  return `${safeProto}://${host}`;
 }
 
 function applyQueryOverrides(base: MihrabConfig, params: URLSearchParams): MihrabConfig {
@@ -90,7 +151,7 @@ function send(
     'Cache-Control': 'no-store',
     ...extraHeaders,
   });
-  res.end(body);
+  res.end(res.req?.method === 'HEAD' ? undefined : body);
 }
 
 export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): http.Server {
@@ -112,8 +173,8 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
     }
 
     try {
-      const hostHeader = req.headers.host || `${opts.host}:${opts.port}`;
-      const url = new URL(req.url || '/', `http://${hostHeader}`);
+      const publicBaseUrl = resolvePublicBaseUrl(req, opts.host, opts.port, opts.baseUrl);
+      const url = new URL(req.url || '/', 'http://localhost');
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
       const params = url.searchParams;
       const cfg = applyQueryOverrides(baseCfg, params);
@@ -374,7 +435,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           days,
           title,
           clock,
-          baseUrl: `http://${hostHeader}`,
+          baseUrl: publicBaseUrl,
           hijriOffset: cfg.hijriOffset ?? 0,
           now,
         });
@@ -420,25 +481,94 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
   // Validate default location up front so misconfiguration fails immediately at startup.
   const loc = await resolveLocation(baseCfg);
   const placeName = loc.kind === 'authority' ? loc.place.name : loc.placeName;
+  const title = opts.title || 'Mihrab';
   const server = createMihrabServer(baseCfg, opts);
+  const timers: NodeJS.Timeout[] = [];
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(opts.port, opts.host, () => {
+      const shownBase = opts.baseUrl ? opts.baseUrl.replace(/\/+$/, '') : `http://${opts.host}:${opts.port}`;
       process.stdout.write(
-        `Mihrab homelab server listening on http://${opts.host}:${opts.port} (${placeName})\n` +
-          `  Dashboard:  http://${opts.host}:${opts.port}/\n` +
-          `  JSON API:   http://${opts.host}:${opts.port}/api/today  |  /api/next\n` +
-          `  Calendar:   http://${opts.host}:${opts.port}/calendar.ics\n` +
-          `  RSS feed:   http://${opts.host}:${opts.port}/feed.xml\n` +
-          `  Prometheus: http://${opts.host}:${opts.port}/metrics\n`,
+        `Mihrab homelab server listening on ${shownBase} (${placeName})\n` +
+          `  Dashboard:  ${shownBase}/\n` +
+          `  JSON API:   ${shownBase}/api/today  |  /api/next\n` +
+          `  Calendar:   ${shownBase}/calendar.ics\n` +
+          `  RSS feed:   ${shownBase}/feed.xml\n` +
+          `  Prometheus: ${shownBase}/metrics\n` +
+          (opts.webhookUrl ? `  Webhook:    enabled (${opts.beforeMinutes ? `${opts.beforeMinutes}m before` : 'at prayer time'})\n` : '') +
+          (opts.autoSync ? `  Auto-sync:  enabled (weekly check against mihrab-methods)\n` : ''),
       );
       resolve();
     });
   });
 
+  // Optional webhook push loop (10s resolution, never fires retroactively on startup).
+  if (opts.webhookUrl) {
+    const webhookUrl = opts.webhookUrl;
+    const beforeMinutes = Math.max(0, opts.beforeMinutes ?? 0);
+    const beforeMs = beforeMinutes * 60_000;
+    const fired = new Set<string>();
+    const startNow = new Date();
+    const initial = computeNextPrayer(loc, baseCfg.asr, startNow);
+    if (initial.today.times) {
+      for (const k of PRAYER_KEYS) {
+        if (initial.today.times[k].instant.getTime() - beforeMs <= startNow.getTime()) {
+          fired.add(`${initial.today.date}:${k}:${beforeMinutes}`);
+        }
+      }
+    }
+    const hookTimer = setInterval(() => {
+      const now = new Date();
+      const todayIso = todayForLocation(loc, now);
+      const day = computeDay(loc, todayIso, baseCfg.asr);
+      const reached = findReachedPrayer(day, now.getTime(), fired, {
+        beforeMinutes,
+        prayers: opts.prayers,
+      });
+      if (reached) {
+        const label = PRAYER_LABELS[reached.key];
+        const message =
+          beforeMinutes > 0
+            ? `${label} in ${beforeMinutes} min (${reached.printed}) in ${day.placeName}`
+            : `${label} time (${reached.printed}) in ${day.placeName}`;
+        void sendPrayerWebhook(webhookUrl, {
+          event: 'prayer',
+          title,
+          prayer: reached.key,
+          label,
+          time: reached.printed,
+          date: day.date,
+          place: day.placeName,
+          authority: day.authority,
+          beforeMinutes,
+          message,
+        });
+      }
+    }, 10_000);
+    timers.push(hookTimer);
+  }
+
+  // Optional opt-in periodic correction list sync (strictly off by default).
+  if (opts.autoSync && loc.kind === 'authority') {
+    const runBgSync = () => {
+      void runSync(baseCfg, {
+        all: false,
+        authority: loc.authority,
+        json: false,
+        style: createStyle(false),
+      }).catch(() => {
+        /* stay offline cleanly if unreachable */
+      });
+    };
+    runBgSync();
+    const weekMs = 7 * 24 * 60 * 60 * 1000;
+    timers.push(setInterval(runBgSync, weekMs));
+  }
+
   await new Promise<void>(resolve => {
     const shutdown = () => {
+      for (const t of timers) clearInterval(t);
       server.close(() => resolve());
     };
     process.once('SIGINT', shutdown);

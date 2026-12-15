@@ -3,6 +3,7 @@ services:
     image: ghcr.io/mihrabhq/mihrab-cli:latest
     container_name: mihrab
     restart: unless-stopped
+    read_only: true
     command: ["serve", "--host", "0.0.0.0", "--port", "3847"]
     ports:
       - "3847:3847"
@@ -10,6 +11,10 @@ services:
       MIHRAB_CITY: Stockholm
       MIHRAB_AUTHORITY: sweden
       MIHRAB_TITLE: Mihrab Home
+      # MIHRAB_BASE_URL: https://prayers.home.lan
+      # MIHRAB_WEBHOOK_URL: https://ntfy.home.lan/prayers
+      # MIHRAB_BEFORE: "10"
+      # MIHRAB_AUTO_SYNC: "1"
       # MIHRAB_CLOCK: 24h
       # MIHRAB_CORS: "1"
     volumes:

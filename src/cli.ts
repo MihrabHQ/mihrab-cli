@@ -44,7 +44,7 @@ Usage:
   mihrab ramadan [year] [--json | --csv | --ics [--alarm <min>] [--duration <min>] [--busy]]
   mihrab qibla [--json | --plain]
   mihrab watch [--notify] [--on-prayer "<cmd>"] [--before <min>] [--prayers <list>]
-  mihrab serve [--host <addr>] [--port <port>] [--title <name>] [--cors]
+  mihrab serve [--host <addr>] [--port <port>] [--title <name>] [--base-url <url>] [--cors] [--webhook <url>] [--auto-sync]
   mihrab init [--city <name> | --lat <deg> --lon <deg>]
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
@@ -80,7 +80,10 @@ Output & scripting options:
   --host <addr>        Bind address for serve (default: 127.0.0.1 or MIHRAB_HOST)
   --port <port>        Listen port for serve (default: 3847 or MIHRAB_PORT)
   --title <name>       Personal title for serve dashboard/RSS (or MIHRAB_TITLE)
+  --base-url <url>     Public URL behind a reverse proxy (or MIHRAB_BASE_URL)
   --cors               Enable Access-Control-Allow-Origin: * on serve
+  --webhook <url>      POST JSON alert at prayer time on serve (or MIHRAB_WEBHOOK_URL)
+  --auto-sync          Opt-in weekly correction sync on serve (or MIHRAB_AUTO_SYNC=1)
   --config <path>      Custom config file path
   -h, --help           Show this help
   -v, --version        Show version`;
@@ -131,7 +134,10 @@ export async function main(argv: string[]): Promise<number> {
       host: { type: 'string' },
       port: { type: 'string' },
       title: { type: 'string' },
+      'base-url': { type: 'string' },
       cors: { type: 'boolean', default: false },
+      webhook: { type: 'string' },
+      'auto-sync': { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       limit: { type: 'string' },
       'no-color': { type: 'boolean', default: false },
@@ -304,11 +310,22 @@ export async function main(argv: string[]): Promise<number> {
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Error(`Invalid --port "${portRaw}". Expected 1..65535.`);
     }
+    const beforeRaw = v.before ?? process.env.MIHRAB_BEFORE;
+    const beforeMinutes = beforeRaw !== undefined ? Number(beforeRaw) : undefined;
+    if (beforeMinutes !== undefined && (!Number.isFinite(beforeMinutes) || beforeMinutes < 0)) {
+      throw new Error(`Invalid --before "${beforeRaw}".`);
+    }
+    const prayersRaw = v.prayers ?? process.env.MIHRAB_PRAYERS;
     await runServe(cfg, {
       host,
       port,
       title: v.title ?? process.env.MIHRAB_TITLE,
+      baseUrl: v['base-url'] ?? process.env.MIHRAB_BASE_URL,
       cors: Boolean(v.cors) || process.env.MIHRAB_CORS === '1' || process.env.MIHRAB_CORS === 'true',
+      webhookUrl: v.webhook ?? process.env.MIHRAB_WEBHOOK_URL,
+      beforeMinutes,
+      prayers: prayersRaw ? parsePrayersArg(prayersRaw) : undefined,
+      autoSync: Boolean(v['auto-sync']) || process.env.MIHRAB_AUTO_SYNC === '1' || process.env.MIHRAB_AUTO_SYNC === 'true',
       version: readPackageVersion(),
     });
     return 0;

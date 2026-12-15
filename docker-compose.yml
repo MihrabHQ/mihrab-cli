@@ -1,0 +1,24 @@
+services:
+  mihrab:
+    image: ghcr.io/mihrabhq/mihrab-cli:latest
+    container_name: mihrab
+    restart: unless-stopped
+    command: ["serve", "--host", "0.0.0.0", "--port", "3847"]
+    ports:
+      - "3847:3847"
+    environment:
+      MIHRAB_CITY: Stockholm
+      MIHRAB_AUTHORITY: sweden
+      MIHRAB_TITLE: Mihrab Home
+      # MIHRAB_CLOCK: 24h
+      # MIHRAB_CORS: "1"
+    volumes:
+      - mihrab_cache:/home/node/.cache/mihrab
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3847/health"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  mihrab_cache:

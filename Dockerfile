@@ -21,4 +21,5 @@ RUN mkdir -p /home/node/.config/mihrab /home/node/.cache/mihrab \
  && chown -R node:node /home/node/.config /home/node/.cache
 
 USER node
+EXPOSE 3847
 ENTRYPOINT ["node", "/app/bin/mihrab.js"]

@@ -108,6 +108,34 @@ eval "$(mihrab completions zsh)"
 mihrab completions fish | source
 ```
 
+## Homelab & self-hosting (`mihrab serve`)
+
+Run `mihrab serve` on a home server, Raspberry Pi, or in Docker (`docker-compose.yml` included) to expose a personal, zero-JS HTML dashboard, JSON API, live subscribable `.ics` calendar, RSS feed, and Prometheus metrics on your LAN:
+
+```sh
+mihrab serve --city Stockholm --authority sweden --title "Mihrab Home" --port 3847
+```
+
+Or with Docker Compose:
+
+```sh
+docker compose up -d
+```
+
+| Endpoint | Format | Use case |
+|---|---|---|
+| `GET /` | HTML (zero JS, auto-refresh) | Wall tablet, kiosk, browser bookmark |
+| `GET /health` | JSON | Docker healthcheck, Uptime Kuma |
+| `GET /api/today`, `/api/day/YYYY-MM-DD` | JSON | Full day times, Hijri, night thirds, next prayer |
+| `GET /api/next` | JSON | Home Assistant REST sensor, Homepage, Glance, TRMNL |
+| `GET /api/week`, `/api/month`, `/api/ramadan` | JSON / CSV | Dashboards, spreadsheets (`?format=csv`) |
+| `GET /api/qibla` | JSON | Bearing, compass, distance |
+| `GET /calendar.ics` | iCalendar | Live calendar subscription (`?days=30&alarm=10&duration=20&busy=1`) |
+| `GET /feed.xml` | RSS 2.0 | FreshRSS, Glance RSS widget, feed readers (`?days=7`) |
+| `GET /metrics` | Prometheus | Grafana / Prometheus monitoring |
+
+Every endpoint defaults to your configured location and accepts query overrides (`?city=`, `?lat=&lon=`, `?authority=`, `?method=`, `?asr=`, `?clock=12h|24h`). Pass `--cors` (or `MIHRAB_CORS=1`) if browser dashboards on another origin fetch the API directly.
+
 ## Privacy & offline updates
 
 - **100% offline by default.** `mihrab` never guesses your location by IP, never phones home, and collects no analytics.

@@ -1,0 +1,110 @@
+import { PRAYER_KEYS } from 'mihrab-methods/core';
+import type { ClockFormat } from '../config.js';
+import type { HijriDate } from '../engine/hijri.js';
+import type { QiblaResult } from '../engine/qibla.js';
+import {
+  PRAYER_LABELS,
+  formatDuration,
+  formatTimeDisplay,
+  type NextPrayerInfo,
+  type NightThirds,
+  type ResolvedDay,
+} from '../engine/schedule.js';
+import { statusDescription } from './table.js';
+
+function esc(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function formatHtmlDashboard(opts: {
+  title: string;
+  day: ResolvedDay;
+  nextInfo: NextPrayerInfo | null;
+  hijri: HijriDate | null;
+  night: NightThirds | null;
+  qibla: QiblaResult;
+  clock: ClockFormat;
+  refreshSeconds?: number;
+}): string {
+  const { title, day, nextInfo, hijri, night, qibla, clock } = opts;
+  const refresh = opts.refreshSeconds ?? 60;
+
+  const rows = day.times
+    ? PRAYER_KEYS.map(k => {
+        const isNext = nextInfo && nextInfo.nextDate === day.date && nextInfo.next === k;
+        const t = formatTimeDisplay(day.times![k].printed, clock);
+        const badge = isNext ? `<span class="badge">in ${esc(formatDuration(nextInfo.msUntil))}</span>` : '';
+        return `<tr class="${isNext ? 'next' : ''}"><td>${esc(PRAYER_LABELS[k])}</td><td class="time">${esc(t)} ${badge}</td></tr>`;
+      }).join('\n')
+    : '<tr><td colspan="2">No prayer times available for this date.</td></tr>';
+
+  const nightRows = night
+    ? `
+      <tr class="meta"><td>Midnight</td><td class="time">${esc(formatTimeDisplay(night.midnight.printed, clock))}</td></tr>
+      <tr class="meta"><td>Last third</td><td class="time">${esc(formatTimeDisplay(night.lastThird.printed, clock))}</td></tr>`
+    : '';
+
+  const nextBanner = nextInfo
+    ? `<div class="banner">Next: <strong>${esc(PRAYER_LABELS[nextInfo.next])}</strong> at <strong>${esc(formatTimeDisplay(nextInfo.nextTime.printed, clock))}</strong> (${esc(formatDuration(nextInfo.msUntil))})${nextInfo.current ? ` · Active: <strong>${esc(PRAYER_LABELS[nextInfo.current])}</strong>` : ''}</div>`
+    : '';
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="${refresh}">
+  <title>${esc(title)} — ${esc(day.placeName)}</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #fafaf8; --card: #ffffff; --fg: #1a1a1a; --muted: #666; --accent: #1b6b4b; --border: #e5e5e0; --hi: #eef7f3; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #111312; --card: #191d1b; --fg: #f1f3f2; --muted: #9aa39e; --accent: #4ec493; --border: #2a302d; --hi: #1d2d26; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); padding: 1.5rem 1rem; }
+    main { max-width: 34rem; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 1.5rem; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.4rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 1rem; }
+    .banner { background: var(--hi); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 1rem; font-size: 0.95rem; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); }
+    tr.next td { background: var(--hi); font-weight: 600; color: var(--accent); }
+    tr.meta td { color: var(--muted); font-size: 0.9rem; }
+    td.time { text-align: right; font-variant-numeric: tabular-nums; }
+    .badge { display: inline-block; margin-left: 0.5rem; font-size: 0.8rem; font-weight: 500; }
+    footer { margin-top: 1.25rem; font-size: 0.82rem; color: var(--muted); line-height: 1.6; }
+    nav { margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>${esc(title)} · ${esc(day.placeName)}</h1>
+    <p class="sub">${esc(day.date)}${hijri ? ` · ${esc(hijri.formatted)}` : ''}<br>${esc(day.authorityLabel)} · ${esc(day.clock.label)}</p>
+    ${nextBanner}
+    <table>
+      ${rows}
+      ${nightRows}
+    </table>
+    <footer>
+      <div>Qibla: ${qibla.bearing.toFixed(1)}° ${esc(qibla.compass)} ${esc(qibla.arrow)} (${qibla.distanceKm.toLocaleString('en-US')} km)</div>
+      <div>Status: ${esc(statusDescription(day))}</div>
+      <nav>
+        <a href="/api/today">JSON today</a>
+        <a href="/api/next">JSON next</a>
+        <a href="/api/week">JSON week</a>
+        <a href="/api/ramadan">Ramadan</a>
+        <a href="/calendar.ics">Subscribe .ics</a>
+        <a href="/feed.xml">RSS feed</a>
+        <a href="/metrics">Prometheus</a>
+      </nav>
+    </footer>
+  </main>
+</body>
+</html>`;
+}

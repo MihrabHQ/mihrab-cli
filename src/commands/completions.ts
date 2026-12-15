@@ -13,6 +13,7 @@ const COMMANDS = [
   'places',
   'authorities',
   'watch',
+  'serve',
   'sync',
   'completions',
 ];
@@ -43,6 +44,10 @@ const FLAGS = [
   '--format',
   '--on-prayer',
   '--notify',
+  '--host',
+  '--port',
+  '--title',
+  '--cors',
   '--all',
   '--no-color',
   '--config',
@@ -104,6 +109,7 @@ _mihrab() {
     'places:Search bundled places'
     'authorities:List all certified authorities'
     'watch:Live countdown with optional prayer hooks'
+    'serve:Run personal homelab HTTP server (HTML, JSON API, RSS, ICS, Prometheus)'
     'sync:Fetch newer correction lists from mihrab-methods'
     'completions:Print shell completion script'
   )

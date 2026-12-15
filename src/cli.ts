@@ -8,6 +8,7 @@ import { runAuthorities, runPlaces } from './commands/places.js';
 import { runQibla } from './commands/qibla.js';
 import { runRamadan } from './commands/ramadan.js';
 import { parsePrayersArg, runRange } from './commands/range.js';
+import { runServe } from './commands/serve.js';
 import { runSync } from './commands/sync.js';
 import { runToday } from './commands/today.js';
 import { runWatch } from './commands/watch.js';
@@ -43,6 +44,7 @@ Usage:
   mihrab ramadan [year] [--json | --csv | --ics [--alarm <min>] [--duration <min>] [--busy]]
   mihrab qibla [--json | --plain]
   mihrab watch [--notify] [--on-prayer "<cmd>"] [--before <min>] [--prayers <list>]
+  mihrab serve [--host <addr>] [--port <port>] [--title <name>] [--cors]
   mihrab init [--city <name> | --lat <deg> --lon <deg>]
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
@@ -75,6 +77,10 @@ Output & scripting options:
   --tmux / --polybar   Compact single-line status format (next)
   --format <tpl>       Custom template for next ({next}, {current}, {time}, {in}, {in_hms}, {prev}, {hijri})
   --no-color           Disable ANSI colors (also honours NO_COLOR)
+  --host <addr>        Bind address for serve (default: 127.0.0.1 or MIHRAB_HOST)
+  --port <port>        Listen port for serve (default: 3847 or MIHRAB_PORT)
+  --title <name>       Personal title for serve dashboard/RSS (or MIHRAB_TITLE)
+  --cors               Enable Access-Control-Allow-Origin: * on serve
   --config <path>      Custom config file path
   -h, --help           Show this help
   -v, --version        Show version`;
@@ -122,6 +128,10 @@ export async function main(argv: string[]): Promise<number> {
       format: { type: 'string' },
       'on-prayer': { type: 'string' },
       notify: { type: 'boolean', default: false },
+      host: { type: 'string' },
+      port: { type: 'string' },
+      title: { type: 'string' },
+      cors: { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       limit: { type: 'string' },
       'no-color': { type: 'boolean', default: false },
@@ -283,6 +293,23 @@ export async function main(argv: string[]): Promise<number> {
       night: Boolean(v.night),
       extra: Boolean(v.extra),
       style,
+    });
+    return 0;
+  }
+
+  if (cmd === 'serve') {
+    const host = v.host ?? process.env.MIHRAB_HOST ?? '127.0.0.1';
+    const portRaw = v.port ?? process.env.MIHRAB_PORT ?? '3847';
+    const port = Number(portRaw);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Invalid --port "${portRaw}". Expected 1..65535.`);
+    }
+    await runServe(cfg, {
+      host,
+      port,
+      title: v.title ?? process.env.MIHRAB_TITLE,
+      cors: Boolean(v.cors) || process.env.MIHRAB_CORS === '1' || process.env.MIHRAB_CORS === 'true',
+      version: readPackageVersion(),
     });
     return 0;
   }

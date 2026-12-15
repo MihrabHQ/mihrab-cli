@@ -127,7 +127,8 @@ docker compose up -d
 | `GET /` | HTML (zero JS, auto-refresh) | Wall tablet, kiosk, browser bookmark |
 | `GET /health` | JSON | Docker healthcheck, Uptime Kuma |
 | `GET /api/today`, `/api/day/YYYY-MM-DD` | JSON | Full day times, Hijri, night thirds, next prayer |
-| `GET /api/next` | JSON | Home Assistant REST sensor, Homepage, Glance, TRMNL |
+| `GET /api/next` | JSON | Homepage, Glance, TRMNL, scripts |
+| `GET /api/ha` | JSON (flat ISO timestamps) | Home Assistant `device_class: timestamp` sensors |
 | `GET /api/week`, `/api/month`, `/api/ramadan` | JSON / CSV | Dashboards, spreadsheets (`?format=csv`) |
 | `GET /api/qibla` | JSON | Bearing, compass, distance |
 | `GET /calendar.ics` | iCalendar | Live calendar subscription (`?days=30&alarm=10&duration=20&busy=1`) |

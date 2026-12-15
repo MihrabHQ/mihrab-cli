@@ -316,6 +316,45 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
         return;
       }
 
+      if (pathname === '/api/ha') {
+        const day = computeDay(loc, todayIso, cfg.asr);
+        const info = day.times ? computeNextPrayer(loc, cfg.asr, now) : null;
+        const night = computeNightThirds(loc, day, cfg.asr);
+        const hijri = hijriDateFor(day.date, cfg.hijriOffset ?? 0);
+        const qibla = computeQibla(day.lat, day.lon);
+        send(
+          res,
+          200,
+          'application/json; charset=utf-8',
+          JSON.stringify({
+            date: day.date,
+            hijri: hijri?.formatted ?? null,
+            place: day.placeName,
+            authority: day.authority ?? day.fallbackMethod,
+            status: day.status,
+            certified: day.status === 'certified',
+            fajr: day.times?.fajr.instant.toISOString() ?? null,
+            sunrise: day.times?.sunrise.instant.toISOString() ?? null,
+            dhuhr: day.times?.dhuhr.instant.toISOString() ?? null,
+            asr: day.times?.asr.instant.toISOString() ?? null,
+            maghrib: day.times?.maghrib.instant.toISOString() ?? null,
+            isha: day.times?.isha.instant.toISOString() ?? null,
+            midnight: night?.midnight.instant.toISOString() ?? null,
+            last_third: night?.lastThird.instant.toISOString() ?? null,
+            next_prayer: info?.next ?? null,
+            next_prayer_label: info ? PRAYER_LABELS[info.next] : null,
+            next_prayer_time: info?.nextTime.instant.toISOString() ?? null,
+            current_prayer: info?.current ?? null,
+            current_prayer_label: info?.current ? PRAYER_LABELS[info.current] : null,
+            minutes_until_next: info?.minutesUntil ?? null,
+            qibla_bearing: qibla.bearing,
+            qibla_compass: qibla.compass,
+          }),
+          corsHeaders,
+        );
+        return;
+      }
+
       if (pathname === '/api/week' || pathname === '/api/month') {
         let fromIso: string;
         let toIso: string;

@@ -41,21 +41,71 @@ volumes:
 
 ## 2. Home Assistant
 
-### REST Sensor (`configuration.yaml`)
+### Native `timestamp` Sensors (`configuration.yaml`)
+`GET /api/ha` returns a flat JSON object of ISO-8601 timestamps so a single REST poll creates all prayer sensors with `device_class: timestamp` (giving live Lovelace countdowns and exact-minute automation triggers):
+
 ```yaml
 rest:
-  - resource: http://mihrab:3847/api/next
-    scan_interval: 60
+  - resource: http://mihrab:3847/api/ha
+    scan_interval: 900
     sensor:
-      - name: "Next Prayer"
-        value_template: "{{ value_json.label }} {{ value_json.time }}"
+      - name: "Mihrab Fajr"
+        unique_id: mihrab_fajr
+        device_class: timestamp
+        value_template: "{{ value_json.fajr }}"
+      - name: "Mihrab Sunrise"
+        unique_id: mihrab_sunrise
+        device_class: timestamp
+        value_template: "{{ value_json.sunrise }}"
+      - name: "Mihrab Dhuhr"
+        unique_id: mihrab_dhuhr
+        device_class: timestamp
+        value_template: "{{ value_json.dhuhr }}"
+      - name: "Mihrab Asr"
+        unique_id: mihrab_asr
+        device_class: timestamp
+        value_template: "{{ value_json.asr }}"
+      - name: "Mihrab Maghrib"
+        unique_id: mihrab_maghrib
+        device_class: timestamp
+        value_template: "{{ value_json.maghrib }}"
+      - name: "Mihrab Isha"
+        unique_id: mihrab_isha
+        device_class: timestamp
+        value_template: "{{ value_json.isha }}"
+      - name: "Mihrab Last Third"
+        unique_id: mihrab_last_third
+        device_class: timestamp
+        value_template: "{{ value_json.last_third }}"
+      - name: "Mihrab Next Prayer"
+        unique_id: mihrab_next_prayer
+        value_template: "{{ value_json.next_prayer_label }}"
         json_attributes:
-          - next
-          - current
-          - time
-          - minutesUntil
-          - in
-          - status
+          - next_prayer
+          - next_prayer_time
+          - current_prayer
+          - current_prayer_label
+          - hijri
+          - certified
+          - place
+          - authority
+```
+
+### Example Automation (Trigger at Maghrib)
+```yaml
+automation:
+  - alias: "Living room lights & Adhan at Maghrib"
+    trigger:
+      - platform: time
+        at: sensor.mihrab_maghrib
+    action:
+      - service: light.turn_on
+        target:
+          area_id: living_room
+      - service: notify.mobile_app_phone
+        data:
+          title: "Maghrib"
+          message: "Maghrib time has entered."
 ```
 
 ### Live Calendar Subscription
@@ -64,7 +114,19 @@ In Home Assistant: **Settings → Devices & services → Add integration → Rem
 http://mihrab:3847/calendar.ics?days=30&alarm=10
 ```
 
-## 3. Homepage (`services.yaml`)
+## 3. Nextcloud
+
+- **Nextcloud Calendar (synced to phones via CalDAV / DAVx5 / iOS):**
+  1. Open **Calendar** → **+ New calendar** → **New subscription from link (read-only)**.
+  2. Paste `http://mihrab:3847/calendar.ics?days=60&alarm=10` (add `&busy=1&duration=20` if you want prayers to mark you busy).
+- **Nextcloud News (RSS):**
+  Subscribe to `http://mihrab:3847/feed.xml?days=7` for daily prayer times and the Hijri date in your feed reader.
+- **Nextcloud External Sites:**
+  In **Administration settings → External sites**, add `http://mihrab:3847/` (or your HTTPS reverse-proxy URL) to embed the zero-JS dark/light prayer dashboard directly in Nextcloud's top navigation bar.
+- **Nextcloud Talk:**
+  Point `MIHRAB_WEBHOOK_URL` at a Nextcloud Talk webhook/bot bridge (or `ntfy`) to post prayer reminders into a family room.
+
+## 4. Homepage (`services.yaml`)
 
 ```yaml
 - Mihrab:
@@ -84,7 +146,7 @@ http://mihrab:3847/calendar.ics?days=30&alarm=10
           label: Active
 ```
 
-## 4. Glance (`glance.yml`)
+## 5. Glance (`glance.yml`)
 
 ```yaml
 - type: rss
@@ -94,7 +156,7 @@ http://mihrab:3847/calendar.ics?days=30&alarm=10
       title: Mihrab
 ```
 
-## 5. Push Notifications (`ntfy.sh` / Home Assistant Webhook)
+## 6. Push Notifications (`ntfy.sh` / Home Assistant Webhook)
 
 Set `MIHRAB_WEBHOOK_URL` (or pass `--webhook <url>`). At each prayer (or `--before N` minutes earlier), `mihrab serve` sends a `POST` request with `Content-Type: application/json` and `X-Title: <title> — <prayer>`:
 
@@ -113,7 +175,7 @@ Set `MIHRAB_WEBHOOK_URL` (or pass `--webhook <url>`). At each prayer (or `--befo
 }
 ```
 
-## 6. Reverse Proxy (Caddy / Traefik)
+## 7. Reverse Proxy (Caddy / Traefik)
 
 ### Caddy
 ```caddy
@@ -123,7 +185,7 @@ prayers.home.lan {
 ```
 `mihrab serve` automatically honours `X-Forwarded-Proto` and `X-Forwarded-Host` for feed links, and uses relative links on the HTML dashboard so subpath proxies (`/mihrab`) work with `MIHRAB_BASE_URL=https://home.lan/mihrab`.
 
-## 7. Prometheus & Grafana
+## 8. Prometheus & Grafana
 
 Add `mihrab:3847` to your Prometheus `scrape_configs` (`metrics_path: /metrics`):
 - `mihrab_next_prayer_seconds{place, authority, prayer}`

@@ -37,6 +37,9 @@ options:
   mqtt_user: ""
   mqtt_pass: ""
   mqtt_prefix: homeassistant
+  subsonic: false
+  subsonic_user: ""
+  subsonic_pass: ""
   auto_sync: false
 schema:
   city: str?
@@ -56,4 +59,7 @@ schema:
   mqtt_user: str?
   mqtt_pass: password?
   mqtt_prefix: str?
+  subsonic: bool
+  subsonic_user: str?
+  subsonic_pass: password?
   auto_sync: bool

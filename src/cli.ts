@@ -95,6 +95,10 @@ Output & scripting options:
   --caldav-user <user> CalDAV username (or MIHRAB_CALDAV_USER)
   --caldav-pass <pass> CalDAV App Password (or MIHRAB_CALDAV_PASS)
   --days <n>           Number of days for caldav-sync (default: 30)
+  --subsonic           Enable OpenSubsonic / Subsonic API for Quran tilawah (or MIHRAB_SUBSONIC=1)
+  --subsonic-user <u>  Subsonic username (or MIHRAB_SUBSONIC_USER)
+  --subsonic-pass <p>  Subsonic password (or MIHRAB_SUBSONIC_PASS)
+  --quran-dir <path>   Local cache directory for Quran MP3s (or MIHRAB_QURAN_DIR)
   --auto-sync          Opt-in weekly correction sync on serve (or MIHRAB_AUTO_SYNC=1)
   --config <path>      Custom config file path
   -h, --help           Show this help
@@ -159,6 +163,10 @@ export async function main(argv: string[]): Promise<number> {
       'caldav-user': { type: 'string' },
       'caldav-pass': { type: 'string' },
       days: { type: 'string' },
+      subsonic: { type: 'boolean', default: false },
+      'subsonic-user': { type: 'string' },
+      'subsonic-pass': { type: 'string' },
+      'quran-dir': { type: 'string' },
       'auto-sync': { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       limit: { type: 'string' },
@@ -354,6 +362,12 @@ export async function main(argv: string[]): Promise<number> {
       caldavUrl: v['caldav-url'] ?? process.env.MIHRAB_CALDAV_URL,
       caldavUser: v['caldav-user'] ?? process.env.MIHRAB_CALDAV_USER,
       caldavPass: v['caldav-pass'] ?? process.env.MIHRAB_CALDAV_PASS,
+      subsonic: {
+        enabled: Boolean(v.subsonic) || process.env.MIHRAB_SUBSONIC === '1' || process.env.MIHRAB_SUBSONIC === 'true',
+        username: v['subsonic-user'] ?? process.env.MIHRAB_SUBSONIC_USER,
+        password: v['subsonic-pass'] ?? process.env.MIHRAB_SUBSONIC_PASS,
+        quranDir: v['quran-dir'] ?? process.env.MIHRAB_QURAN_DIR,
+      },
       beforeMinutes,
       prayers: prayersRaw ? parsePrayersArg(prayersRaw) : undefined,
       autoSync: Boolean(v['auto-sync']) || process.env.MIHRAB_AUTO_SYNC === '1' || process.env.MIHRAB_AUTO_SYNC === 'true',

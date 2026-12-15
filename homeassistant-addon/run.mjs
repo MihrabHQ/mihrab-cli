@@ -56,6 +56,9 @@ pushStr('--mqtt', mqttUrl);
 pushStr('--mqtt-user', mqttUser);
 pushStr('--mqtt-pass', mqttPass);
 pushStr('--mqtt-prefix', raw.mqtt_prefix);
+if (raw.subsonic) args.push('--subsonic');
+pushStr('--subsonic-user', raw.subsonic_user);
+pushStr('--subsonic-pass', raw.subsonic_pass);
 if (raw.auto_sync) args.push('--auto-sync');
 
 const child = spawn(process.execPath, ['/app/bin/mihrab.js', ...args], {

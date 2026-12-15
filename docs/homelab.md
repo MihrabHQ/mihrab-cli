@@ -206,7 +206,17 @@ prayers.home.lan {
 ```
 `mihrab serve` automatically honours `X-Forwarded-Proto` and `X-Forwarded-Host` for feed links, and uses relative links on the HTML dashboard so subpath proxies (`/mihrab`) work with `MIHRAB_BASE_URL=https://home.lan/mihrab`.
 
-## 8. Prometheus & Grafana
+## 8. Quran Tilawah via Subsonic / OpenSubsonic API (`--subsonic`)
+
+Enable `--subsonic` (or `MIHRAB_SUBSONIC=1` + `MIHRAB_SUBSONIC_USER` / `MIHRAB_SUBSONIC_PASS`) on `mihrab serve` to stream complete 114-surah recitations in any Subsonic/OpenSubsonic music player (**Symfonium**, **Tempo**, **Amperfy**, **Substreamer**, **Ultrasonic**, **Feishin**, **Home Assistant Music Assistant**, **DSub**):
+
+- **Server URL:** `http://mihrab:3847` (or your HTTPS reverse-proxy URL)
+- **Artists:** Verified whole-surah reciters (Ḥafṣ, Warsh, Qālūn, Shu'bah)
+- **Albums:** Complete Mushaf per reciter
+- **Tracks:** `001 Al-Fatihah` … `114 An-Nas`
+- **Caching:** Surahs are fetched on demand and cached locally under `--quran-dir` (default `/home/node/.cache/mihrab/quran`), serving subsequent plays and byte-range seeks completely offline.
+
+## 9. Prometheus & Grafana
 
 Add `mihrab:3847` to your Prometheus `scrape_configs` (`metrics_path: /metrics`):
 - `mihrab_next_prayer_seconds{place, authority, prayer}`

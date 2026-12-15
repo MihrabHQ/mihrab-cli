@@ -22,6 +22,9 @@ services:
       # MIHRAB_CALDAV_URL: https://cloud.home.lan/remote.php/dav/calendars/USER/prayers/
       # MIHRAB_CALDAV_USER: USER
       # MIHRAB_CALDAV_PASS: APP_PASSWORD
+      # MIHRAB_SUBSONIC: "1"
+      # MIHRAB_SUBSONIC_USER: mihrab
+      # MIHRAB_SUBSONIC_PASS: secret
       # MIHRAB_AUTO_SYNC: "1"
       # MIHRAB_CLOCK: 24h
       # MIHRAB_CORS: "1"

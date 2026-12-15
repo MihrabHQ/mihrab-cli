@@ -25,6 +25,7 @@ import { formatRssFeed } from '../format/rss.js';
 import { startMqttBridge } from './mqtt.js';
 import { runCaldavSync, sendNextcloudTalkMessage } from './nextcloud.js';
 import { parsePrayersArg } from './range.js';
+import { handleSubsonicRequest, type SubsonicOptions } from './subsonic.js';
 import { runSync } from './sync.js';
 import { findReachedPrayer } from './watch.js';
 
@@ -47,6 +48,7 @@ export interface ServeOptions {
   caldavUrl?: string;
   caldavUser?: string;
   caldavPass?: string;
+  subsonic?: SubsonicOptions;
   version: string;
   now?: () => Date;
 }
@@ -189,6 +191,18 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
       const url = new URL(req.url || '/', 'http://localhost');
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
       const params = url.searchParams;
+
+      if (pathname.startsWith('/rest/')) {
+        await handleSubsonicRequest(
+          req,
+          res,
+          pathname,
+          params,
+          opts.subsonic ?? { enabled: false },
+          corsHeaders,
+        );
+        return;
+      }
       const cfg = applyQueryOverrides(baseCfg, params);
       const clock = cfg.clock ?? '24h';
       const now = getNow();
@@ -519,6 +533,7 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
           (opts.talkUrl && opts.talkSecret ? `  NC Talk:    enabled (${opts.beforeMinutes ? `${opts.beforeMinutes}m before` : 'at prayer time'})\n` : '') +
           (opts.caldavUrl && opts.caldavUser && opts.caldavPass ? `  CalDAV:     enabled (weekly sync to Nextcloud Calendar)\n` : '') +
           (opts.mqttUrl ? `  MQTT:       enabled (Home Assistant auto-discovery)\n` : '') +
+          (opts.subsonic?.enabled ? `  Subsonic:   ${shownBase}/rest/ping (Quran tilawah)\n` : '') +
           (opts.autoSync ? `  Auto-sync:  enabled (weekly check against mihrab-methods)\n` : ''),
       );
       resolve();

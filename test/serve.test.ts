@@ -74,6 +74,10 @@ describe('homelab HTTP server (mihrab serve)', () => {
     const ha = await getJson('/api/ha');
     assert.equal(ha.certified, true);
     assert.equal(ha.next_prayer, 'dhuhr');
+    assert.equal(ha.is_ramadan, false);
+    assert.equal(ha.is_friday, false);
+    assert.equal(ha.in_last_third, false);
+    assert.ok(typeof ha.hijri_year === 'number');
     assert.match(ha.fajr, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     assert.match(ha.maghrib, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     assert.match(ha.last_third, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);

@@ -1,0 +1,53 @@
+name: Mihrab Prayer Times
+version: "0.1.0"
+slug: mihrab
+description: Offline-first Islamic prayer times server, MQTT Auto-Discovery bridge, calendar (.ics), and RSS feed powered by mihrab-methods.
+url: https://github.com/MihrabHQ/mihrab-cli
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: false
+ports:
+  3847/tcp: 3847
+ports_description:
+  3847/tcp: Mihrab HTTP dashboard, JSON API, /api/ha, /calendar.ics, /feed.xml, /metrics
+options:
+  city: Stockholm
+  authority: sweden
+  lat: ""
+  lon: ""
+  method: ""
+  asr: printed
+  clock: "24h"
+  title: Mihrab Home
+  base_url: ""
+  cors: true
+  webhook_url: ""
+  before_minutes: 0
+  prayers: "fajr,dhuhr,asr,maghrib,isha"
+  mqtt_url: ""
+  mqtt_user: ""
+  mqtt_pass: ""
+  mqtt_prefix: homeassistant
+  auto_sync: false
+schema:
+  city: str?
+  authority: str?
+  lat: str?
+  lon: str?
+  method: str?
+  asr: list(printed|shafii|hanafi)
+  clock: list(24h|12h)
+  title: str?
+  base_url: str?
+  cors: bool
+  webhook_url: str?
+  before_minutes: int(0,120)
+  prayers: str?
+  mqtt_url: str?
+  mqtt_user: str?
+  mqtt_pass: password?
+  mqtt_prefix: str?
+  auto_sync: bool

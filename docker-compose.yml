@@ -14,6 +14,9 @@ services:
       # MIHRAB_BASE_URL: https://prayers.home.lan
       # MIHRAB_WEBHOOK_URL: https://ntfy.home.lan/prayers
       # MIHRAB_BEFORE: "10"
+      # MIHRAB_MQTT_URL: mqtt://mosquitto:1883
+      # MIHRAB_MQTT_USER: homeassistant
+      # MIHRAB_MQTT_PASS: secret
       # MIHRAB_AUTO_SYNC: "1"
       # MIHRAB_CLOCK: 24h
       # MIHRAB_CORS: "1"

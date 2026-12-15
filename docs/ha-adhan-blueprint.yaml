@@ -1,0 +1,144 @@
+blueprint:
+  name: Mihrab — Play Adhan at Prayer Times
+  description: >
+    Plays an Adhan audio clip on one or more Home Assistant media players at
+    prayer times provided by Mihrab (via MQTT Auto-Discovery or /api/ha REST
+    timestamp sensors), with separate toggles per prayer and optional Fajr Adhan.
+  domain: automation
+  source_url: https://github.com/MihrabHQ/mihrab-cli/blob/main/docs/ha-adhan-blueprint.yaml
+  input:
+    fajr_sensor:
+      name: Fajr timestamp sensor
+      default: sensor.mihrab_fajr
+      selector:
+        entity:
+          domain: sensor
+          device_class: timestamp
+    dhuhr_sensor:
+      name: Dhuhr timestamp sensor
+      default: sensor.mihrab_dhuhr
+      selector:
+        entity:
+          domain: sensor
+          device_class: timestamp
+    asr_sensor:
+      name: Asr timestamp sensor
+      default: sensor.mihrab_asr
+      selector:
+        entity:
+          domain: sensor
+          device_class: timestamp
+    maghrib_sensor:
+      name: Maghrib timestamp sensor
+      default: sensor.mihrab_maghrib
+      selector:
+        entity:
+          domain: sensor
+          device_class: timestamp
+    isha_sensor:
+      name: Isha timestamp sensor
+      default: sensor.mihrab_isha
+      selector:
+        entity:
+          domain: sensor
+          device_class: timestamp
+    media_player:
+      name: Speaker / Media Player
+      selector:
+        target:
+          entity:
+            domain: media_player
+    adhan_url:
+      name: Adhan audio URL (Dhuhr, Asr, Maghrib, Isha)
+      description: Local URL (e.g. /local/adhan.mp3) or media-source URL.
+      default: /local/adhan.mp3
+      selector:
+        text:
+    fajr_adhan_url:
+      name: Fajr Adhan audio URL (optional)
+      description: Leave the same as Adhan URL if you use one recording.
+      default: /local/adhan-fajr.mp3
+      selector:
+        text:
+    volume:
+      name: Playback volume (0.0 – 1.0)
+      default: 0.5
+      selector:
+        number:
+          min: 0.05
+          max: 1.0
+          step: 0.05
+    enable_fajr:
+      name: Play at Fajr
+      default: false
+      selector:
+        boolean:
+    enable_dhuhr:
+      name: Play at Dhuhr
+      default: true
+      selector:
+        boolean:
+    enable_asr:
+      name: Play at Asr
+      default: true
+      selector:
+        boolean:
+    enable_maghrib:
+      name: Play at Maghrib
+      default: true
+      selector:
+        boolean:
+    enable_isha:
+      name: Play at Isha
+      default: true
+      selector:
+        boolean:
+
+mode: single
+
+variables:
+  enable_fajr: !input enable_fajr
+  enable_dhuhr: !input enable_dhuhr
+  enable_asr: !input enable_asr
+  enable_maghrib: !input enable_maghrib
+  enable_isha: !input enable_isha
+  adhan_url: !input adhan_url
+  fajr_adhan_url: !input fajr_adhan_url
+
+trigger:
+  - platform: time
+    at: !input fajr_sensor
+    id: fajr
+  - platform: time
+    at: !input dhuhr_sensor
+    id: dhuhr
+  - platform: time
+    at: !input asr_sensor
+    id: asr
+  - platform: time
+    at: !input maghrib_sensor
+    id: maghrib
+  - platform: time
+    at: !input isha_sensor
+    id: isha
+
+condition:
+  - condition: template
+    value_template: >
+      {{ (trigger.id == 'fajr' and enable_fajr)
+         or (trigger.id == 'dhuhr' and enable_dhuhr)
+         or (trigger.id == 'asr' and enable_asr)
+         or (trigger.id == 'maghrib' and enable_maghrib)
+         or (trigger.id == 'isha' and enable_isha) }}
+
+action:
+  - service: media_player.volume_set
+    target: !input media_player
+    data:
+      volume_level: !input volume
+  - service: media_player.play_media
+    target: !input media_player
+    data:
+      media_content_id: >
+        {{ fajr_adhan_url if trigger.id == 'fajr' else adhan_url }}
+      media_content_type: music

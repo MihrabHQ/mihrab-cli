@@ -41,8 +41,17 @@ volumes:
 
 ## 2. Home Assistant
 
-### Native `timestamp` Sensors (`configuration.yaml`)
-`GET /api/ha` returns a flat JSON object of ISO-8601 timestamps so a single REST poll creates all prayer sensors with `device_class: timestamp` (giving live Lovelace countdowns and exact-minute automation triggers):
+### Option A: Zero-YAML MQTT Auto-Discovery (Recommended)
+Pass `--mqtt mqtt://your-broker:1883` (or set `MIHRAB_MQTT_URL`, `MIHRAB_MQTT_USER`, `MIHRAB_MQTT_PASS` in Docker Compose or the HAOS Add-on). A single **Mihrab** device appears automatically in **Settings → Devices & services → MQTT** with:
+- Timestamp sensors: `Fajr`, `Sunrise`, `Dhuhr`, `Asr`, `Maghrib`, `Isha`, `Islamic Midnight`, `Last Third of Night`, `Next Prayer Time`
+- Status sensors: `Next Prayer`, `Current Prayer`, `Hijri Date`, `Qibla Bearing`
+- Binary sensors: `Ramadan`, `Friday`, `Last Third of Night Active`, `Timetable Certified`
+
+### Option B: Home Assistant OS (HAOS) Add-on
+Add `https://github.com/MihrabHQ/mihrab-cli` under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, install **Mihrab Prayer Times**, and configure your city, authority, and MQTT broker in the UI.
+
+### Option C: REST `timestamp` Sensors (`configuration.yaml`)
+`GET /api/ha` returns a flat JSON object of ISO-8601 timestamps plus `is_ramadan`, `ramadan_day`, `is_friday`, `in_last_third`, and Hijri fields so a single REST poll creates all prayer sensors with `device_class: timestamp`:
 
 ```yaml
 rest:
@@ -90,6 +99,9 @@ rest:
           - place
           - authority
 ```
+
+### Adhan Automation Blueprint
+Import [docs/ha-adhan-blueprint.yaml](ha-adhan-blueprint.yaml) in Home Assistant (**Settings → Automations & scenes → Blueprints → Import Blueprint**) to play Adhan on any speaker/media player with per-prayer toggles, optional separate Fajr Adhan, and volume control.
 
 ### Example Automation (Trigger at Maghrib)
 ```yaml

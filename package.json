@@ -52,7 +52,8 @@
   },
   "dependencies": {
     "adhan": "^4.4.3",
-    "mihrab-methods": "^1.38.2"
+    "mihrab-methods": "^1.38.2",
+    "mqtt": "^5.18.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

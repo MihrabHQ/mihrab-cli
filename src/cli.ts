@@ -83,6 +83,10 @@ Output & scripting options:
   --base-url <url>     Public URL behind a reverse proxy (or MIHRAB_BASE_URL)
   --cors               Enable Access-Control-Allow-Origin: * on serve
   --webhook <url>      POST JSON alert at prayer time on serve (or MIHRAB_WEBHOOK_URL)
+  --mqtt <url>         Publish Home Assistant MQTT auto-discovery sensors (or MIHRAB_MQTT_URL)
+  --mqtt-user <user>   MQTT username (or MIHRAB_MQTT_USER)
+  --mqtt-pass <pass>   MQTT password (or MIHRAB_MQTT_PASS)
+  --mqtt-prefix <str>  HA discovery prefix (default: homeassistant or MIHRAB_MQTT_PREFIX)
   --auto-sync          Opt-in weekly correction sync on serve (or MIHRAB_AUTO_SYNC=1)
   --config <path>      Custom config file path
   -h, --help           Show this help
@@ -137,6 +141,10 @@ export async function main(argv: string[]): Promise<number> {
       'base-url': { type: 'string' },
       cors: { type: 'boolean', default: false },
       webhook: { type: 'string' },
+      mqtt: { type: 'string' },
+      'mqtt-user': { type: 'string' },
+      'mqtt-pass': { type: 'string' },
+      'mqtt-prefix': { type: 'string' },
       'auto-sync': { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       limit: { type: 'string' },
@@ -323,6 +331,10 @@ export async function main(argv: string[]): Promise<number> {
       baseUrl: v['base-url'] ?? process.env.MIHRAB_BASE_URL,
       cors: Boolean(v.cors) || process.env.MIHRAB_CORS === '1' || process.env.MIHRAB_CORS === 'true',
       webhookUrl: v.webhook ?? process.env.MIHRAB_WEBHOOK_URL,
+      mqttUrl: v.mqtt ?? process.env.MIHRAB_MQTT_URL,
+      mqttUser: v['mqtt-user'] ?? process.env.MIHRAB_MQTT_USER,
+      mqttPass: v['mqtt-pass'] ?? process.env.MIHRAB_MQTT_PASS,
+      mqttPrefix: v['mqtt-prefix'] ?? process.env.MIHRAB_MQTT_PREFIX,
       beforeMinutes,
       prayers: prayersRaw ? parsePrayersArg(prayersRaw) : undefined,
       autoSync: Boolean(v['auto-sync']) || process.env.MIHRAB_AUTO_SYNC === '1' || process.env.MIHRAB_AUTO_SYNC === 'true',

@@ -29,8 +29,9 @@ export function formatHtmlDashboard(opts: {
   qibla: QiblaResult;
   clock: ClockFormat;
   refreshSeconds?: number;
+  compact?: boolean;
 }): string {
-  const { title, day, nextInfo, hijri, night, qibla, clock } = opts;
+  const { title, day, nextInfo, hijri, night, qibla, clock, compact } = opts;
   const refresh = opts.refreshSeconds ?? 60;
 
   const rows = day.times
@@ -65,8 +66,8 @@ export function formatHtmlDashboard(opts: {
       :root { --bg: #111312; --card: #191d1b; --fg: #f1f3f2; --muted: #9aa39e; --accent: #4ec493; --border: #2a302d; --hi: #1d2d26; }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); padding: 1.5rem 1rem; }
-    main { max-width: 34rem; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 1.5rem; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: ${compact ? 'transparent' : 'var(--bg)'}; color: var(--fg); padding: ${compact ? '0.5rem' : '1.5rem 1rem'}; }
+    main { max-width: 34rem; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: ${compact ? '1rem' : '1.5rem'}; }
     h1 { margin: 0 0 0.25rem; font-size: 1.4rem; }
     .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 1rem; }
     .banner { background: var(--hi); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 1rem; font-size: 0.95rem; }
@@ -93,7 +94,10 @@ export function formatHtmlDashboard(opts: {
     </table>
     <footer>
       <div>Qibla: ${qibla.bearing.toFixed(1)}° ${esc(qibla.compass)} ${esc(qibla.arrow)} (${qibla.distanceKm.toLocaleString('en-US')} km)</div>
-      <div>Status: ${esc(statusDescription(day))}</div>
+      <div>Status: ${esc(statusDescription(day))}</div>${
+        compact
+          ? ''
+          : `
       <nav>
         <a href="api/today">JSON today</a>
         <a href="api/next">JSON next</a>
@@ -102,7 +106,8 @@ export function formatHtmlDashboard(opts: {
         <a href="calendar.ics">Subscribe .ics</a>
         <a href="feed.xml">RSS feed</a>
         <a href="metrics">Prometheus</a>
-      </nav>
+      </nav>`
+      }
     </footer>
   </main>
 </body>

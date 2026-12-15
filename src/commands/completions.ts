@@ -14,6 +14,7 @@ const COMMANDS = [
   'authorities',
   'watch',
   'serve',
+  'caldav-sync',
   'sync',
   'completions',
 ];
@@ -54,6 +55,12 @@ const FLAGS = [
   '--mqtt-user',
   '--mqtt-pass',
   '--mqtt-prefix',
+  '--talk-url',
+  '--talk-secret',
+  '--caldav-url',
+  '--caldav-user',
+  '--caldav-pass',
+  '--days',
   '--auto-sync',
   '--all',
   '--no-color',
@@ -117,6 +124,7 @@ _mihrab() {
     'authorities:List all certified authorities'
     'watch:Live countdown with optional prayer hooks'
     'serve:Run personal homelab HTTP server (HTML, JSON API, RSS, ICS, Prometheus)'
+    'caldav-sync:Push prayer times directly to a Nextcloud/CalDAV calendar'
     'sync:Fetch newer correction lists from mihrab-methods'
     'completions:Print shell completion script'
   )

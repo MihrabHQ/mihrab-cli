@@ -4,6 +4,7 @@ import type { AsrChoice, Authority } from 'mihrab-methods/core';
 import { runCompletions } from './commands/completions.js';
 import { runInit } from './commands/init.js';
 import { runNext } from './commands/next.js';
+import { runCaldavSync } from './commands/nextcloud.js';
 import { runAuthorities, runPlaces } from './commands/places.js';
 import { runQibla } from './commands/qibla.js';
 import { runRamadan } from './commands/ramadan.js';
@@ -44,7 +45,8 @@ Usage:
   mihrab ramadan [year] [--json | --csv | --ics [--alarm <min>] [--duration <min>] [--busy]]
   mihrab qibla [--json | --plain]
   mihrab watch [--notify] [--on-prayer "<cmd>"] [--before <min>] [--prayers <list>]
-  mihrab serve [--host <addr>] [--port <port>] [--title <name>] [--base-url <url>] [--cors] [--webhook <url>] [--auto-sync]
+  mihrab serve [--host <addr>] [--port <port>] [--title <name>] [--base-url <url>] [--cors] [--webhook <url>] [--mqtt <url>] [--talk-url <url> --talk-secret <secret>] [--auto-sync]
+  mihrab caldav-sync --caldav-url <url> --caldav-user <user> --caldav-pass <pass> [--days <n>] [--alarm <min>] [--duration <min>] [--busy]
   mihrab init [--city <name> | --lat <deg> --lon <deg>]
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
@@ -87,6 +89,12 @@ Output & scripting options:
   --mqtt-user <user>   MQTT username (or MIHRAB_MQTT_USER)
   --mqtt-pass <pass>   MQTT password (or MIHRAB_MQTT_PASS)
   --mqtt-prefix <str>  HA discovery prefix (default: homeassistant or MIHRAB_MQTT_PREFIX)
+  --talk-url <url>     Nextcloud Talk Bot message endpoint (or MIHRAB_NEXTCLOUD_TALK_URL)
+  --talk-secret <str>  Nextcloud Talk Bot HMAC secret (or MIHRAB_NEXTCLOUD_TALK_SECRET)
+  --caldav-url <url>   Nextcloud/CalDAV calendar URL (or MIHRAB_CALDAV_URL)
+  --caldav-user <user> CalDAV username (or MIHRAB_CALDAV_USER)
+  --caldav-pass <pass> CalDAV App Password (or MIHRAB_CALDAV_PASS)
+  --days <n>           Number of days for caldav-sync (default: 30)
   --auto-sync          Opt-in weekly correction sync on serve (or MIHRAB_AUTO_SYNC=1)
   --config <path>      Custom config file path
   -h, --help           Show this help
@@ -145,6 +153,12 @@ export async function main(argv: string[]): Promise<number> {
       'mqtt-user': { type: 'string' },
       'mqtt-pass': { type: 'string' },
       'mqtt-prefix': { type: 'string' },
+      'talk-url': { type: 'string' },
+      'talk-secret': { type: 'string' },
+      'caldav-url': { type: 'string' },
+      'caldav-user': { type: 'string' },
+      'caldav-pass': { type: 'string' },
+      days: { type: 'string' },
       'auto-sync': { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       limit: { type: 'string' },
@@ -335,11 +349,39 @@ export async function main(argv: string[]): Promise<number> {
       mqttUser: v['mqtt-user'] ?? process.env.MIHRAB_MQTT_USER,
       mqttPass: v['mqtt-pass'] ?? process.env.MIHRAB_MQTT_PASS,
       mqttPrefix: v['mqtt-prefix'] ?? process.env.MIHRAB_MQTT_PREFIX,
+      talkUrl: v['talk-url'] ?? process.env.MIHRAB_NEXTCLOUD_TALK_URL,
+      talkSecret: v['talk-secret'] ?? process.env.MIHRAB_NEXTCLOUD_TALK_SECRET,
+      caldavUrl: v['caldav-url'] ?? process.env.MIHRAB_CALDAV_URL,
+      caldavUser: v['caldav-user'] ?? process.env.MIHRAB_CALDAV_USER,
+      caldavPass: v['caldav-pass'] ?? process.env.MIHRAB_CALDAV_PASS,
       beforeMinutes,
       prayers: prayersRaw ? parsePrayersArg(prayersRaw) : undefined,
       autoSync: Boolean(v['auto-sync']) || process.env.MIHRAB_AUTO_SYNC === '1' || process.env.MIHRAB_AUTO_SYNC === 'true',
       version: readPackageVersion(),
     });
+    return 0;
+  }
+
+  if (cmd === 'caldav-sync') {
+    const days = v.days !== undefined ? Number(v.days) : undefined;
+    if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 365)) {
+      throw new Error(`Invalid --days "${v.days}". Expected 1..365.`);
+    }
+    const alarmMinutes = v.alarm !== undefined ? Number(v.alarm) : undefined;
+    const durationMinutes = v.duration !== undefined ? Number(v.duration) : undefined;
+    const { output } = await runCaldavSync(cfg, {
+      url: v['caldav-url'] ?? process.env.MIHRAB_CALDAV_URL ?? '',
+      username: v['caldav-user'] ?? process.env.MIHRAB_CALDAV_USER ?? '',
+      password: v['caldav-pass'] ?? process.env.MIHRAB_CALDAV_PASS ?? '',
+      days,
+      alarmMinutes,
+      durationMinutes,
+      busy: Boolean(v.busy),
+      prayers: v.prayers ? parsePrayersArg(v.prayers) : undefined,
+      json: Boolean(v.json),
+      style,
+    });
+    process.stdout.write(`${output}\n`);
     return 0;
   }
 

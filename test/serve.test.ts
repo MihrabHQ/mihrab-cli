@@ -46,6 +46,10 @@ describe('homelab HTTP server (mihrab serve)', () => {
     assert.ok(html.includes('href="calendar.ics"'));
     assert.ok(html.includes('href="feed.xml"'));
     assert.ok(!html.includes('<script'));
+
+    const compactHtml = await (await fetch(`${baseUrl}/?compact=1`)).text();
+    assert.ok(compactHtml.includes('Stockholm'));
+    assert.ok(!compactHtml.includes('<nav>'));
   });
 
   it('serves /health, /api/today, /api/day/:date, /api/next, /api/qibla', async () => {

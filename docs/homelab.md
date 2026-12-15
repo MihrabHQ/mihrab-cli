@@ -128,15 +128,24 @@ http://mihrab:3847/calendar.ics?days=30&alarm=10
 
 ## 3. Nextcloud
 
-- **Nextcloud Calendar (synced to phones via CalDAV / DAVx5 / iOS):**
-  1. Open **Calendar** → **+ New calendar** → **New subscription from link (read-only)**.
-  2. Paste `http://mihrab:3847/calendar.ics?days=60&alarm=10` (add `&busy=1&duration=20` if you want prayers to mark you busy).
+- **Direct CalDAV Calendar Sync (writable calendar, instant phone sync via DAVx5 / iOS):**
+  Create a Nextcloud App Password under **Personal settings → Security → Devices & sessions**, then push upcoming prayer times straight into a Nextcloud calendar:
+  ```sh
+  mihrab caldav-sync \
+    --caldav-url https://cloud.home.lan/remote.php/dav/calendars/USER/prayers/ \
+    --caldav-user USER \
+    --caldav-pass APP_PASSWORD \
+    --days 30 --alarm 10 --duration 20 --busy
+  ```
+  Or set `MIHRAB_CALDAV_URL`, `MIHRAB_CALDAV_USER`, and `MIHRAB_CALDAV_PASS` on `mihrab serve` to keep the calendar synced automatically every week.
+- **Read-only `.ics` Calendar Subscription:**
+  In **Calendar** → **+ New calendar** → **New subscription from link**, paste `http://mihrab:3847/calendar.ics?days=60&alarm=10`.
+- **Native Nextcloud Talk Bot Alerts:**
+  Register a Nextcloud Talk bot (`occ talk:bot:install "Mihrab" "<secret>" "" --feature response`), add it to your family room, and set `MIHRAB_NEXTCLOUD_TALK_URL` (`https://cloud.home.lan/ocs/v2.php/apps/spreed/api/v1/bot/<token>/message`) + `MIHRAB_NEXTCLOUD_TALK_SECRET` on `mihrab serve`. Mihrab signs every alert with HMAC-SHA256 automatically (supports `--before` and `--prayers`).
+- **Nextcloud External Sites / Dashboard Embed:**
+  In **Administration settings → External sites**, add `http://mihrab:3847/?compact=1` (or your HTTPS reverse-proxy URL) to embed a clean, zero-JS dark/light prayer dashboard directly inside Nextcloud.
 - **Nextcloud News (RSS):**
   Subscribe to `http://mihrab:3847/feed.xml?days=7` for daily prayer times and the Hijri date in your feed reader.
-- **Nextcloud External Sites:**
-  In **Administration settings → External sites**, add `http://mihrab:3847/` (or your HTTPS reverse-proxy URL) to embed the zero-JS dark/light prayer dashboard directly in Nextcloud's top navigation bar.
-- **Nextcloud Talk:**
-  Point `MIHRAB_WEBHOOK_URL` at a Nextcloud Talk webhook/bot bridge (or `ntfy`) to post prayer reminders into a family room.
 
 ## 4. Homepage (`services.yaml`)
 

@@ -23,6 +23,7 @@ import { formatHtmlDashboard } from '../format/html.js';
 import { formatIcs } from '../format/ics.js';
 import { formatRssFeed } from '../format/rss.js';
 import { startMqttBridge } from './mqtt.js';
+import { runCaldavSync, sendNextcloudTalkMessage } from './nextcloud.js';
 import { parsePrayersArg } from './range.js';
 import { runSync } from './sync.js';
 import { findReachedPrayer } from './watch.js';
@@ -41,6 +42,11 @@ export interface ServeOptions {
   mqttUser?: string;
   mqttPass?: string;
   mqttPrefix?: string;
+  talkUrl?: string;
+  talkSecret?: string;
+  caldavUrl?: string;
+  caldavUser?: string;
+  caldavPass?: string;
   version: string;
   now?: () => Date;
 }
@@ -223,6 +229,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           night,
           qibla,
           clock,
+          compact: params.get('compact') === '1' || params.get('compact') === 'true',
         });
         send(res, 200, 'text/html; charset=utf-8', html, corsHeaders);
         return;
@@ -509,6 +516,8 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
           `  RSS feed:   ${shownBase}/feed.xml\n` +
           `  Prometheus: ${shownBase}/metrics\n` +
           (opts.webhookUrl ? `  Webhook:    enabled (${opts.beforeMinutes ? `${opts.beforeMinutes}m before` : 'at prayer time'})\n` : '') +
+          (opts.talkUrl && opts.talkSecret ? `  NC Talk:    enabled (${opts.beforeMinutes ? `${opts.beforeMinutes}m before` : 'at prayer time'})\n` : '') +
+          (opts.caldavUrl && opts.caldavUser && opts.caldavPass ? `  CalDAV:     enabled (weekly sync to Nextcloud Calendar)\n` : '') +
           (opts.mqttUrl ? `  MQTT:       enabled (Home Assistant auto-discovery)\n` : '') +
           (opts.autoSync ? `  Auto-sync:  enabled (weekly check against mihrab-methods)\n` : ''),
       );
@@ -529,8 +538,9 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
     mqttStop = bridge.stop;
   }
 
-  // Optional webhook push loop (10s resolution, never fires retroactively on startup).
-  if (opts.webhookUrl) {
+  // Optional webhook + Nextcloud Talk push loop (10s resolution, never fires retroactively on startup).
+  const hasTalk = Boolean(opts.talkUrl && opts.talkSecret);
+  if (opts.webhookUrl || hasTalk) {
     const webhookUrl = opts.webhookUrl;
     const beforeMinutes = Math.max(0, opts.beforeMinutes ?? 0);
     const beforeMs = beforeMinutes * 60_000;
@@ -558,21 +568,50 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
           beforeMinutes > 0
             ? `${label} in ${beforeMinutes} min (${reached.printed}) in ${day.placeName}`
             : `${label} time (${reached.printed}) in ${day.placeName}`;
-        void sendPrayerWebhook(webhookUrl, {
-          event: 'prayer',
-          title,
-          prayer: reached.key,
-          label,
-          time: reached.printed,
-          date: day.date,
-          place: day.placeName,
-          authority: day.authority,
-          beforeMinutes,
-          message,
-        });
+        if (webhookUrl) {
+          void sendPrayerWebhook(webhookUrl, {
+            event: 'prayer',
+            title,
+            prayer: reached.key,
+            label,
+            time: reached.printed,
+            date: day.date,
+            place: day.placeName,
+            authority: day.authority,
+            beforeMinutes,
+            message,
+          });
+        }
+        if (opts.talkUrl && opts.talkSecret) {
+          void sendNextcloudTalkMessage({
+            url: opts.talkUrl,
+            secret: opts.talkSecret,
+            message: `${title}: ${message}`,
+          });
+        }
       }
     }, 10_000);
     timers.push(hookTimer);
+  }
+
+  // Optional weekly CalDAV calendar sync (Nextcloud Calendar).
+  if (opts.caldavUrl && opts.caldavUser && opts.caldavPass) {
+    const runBgCaldav = () => {
+      void runCaldavSync(baseCfg, {
+        url: opts.caldavUrl!,
+        username: opts.caldavUser!,
+        password: opts.caldavPass!,
+        days: 30,
+        prayers: opts.prayers,
+        json: false,
+        style: createStyle(false),
+      }).catch(() => {
+        /* non-fatal if CalDAV server is temporarily unreachable */
+      });
+    };
+    runBgCaldav();
+    const weekMs = 7 * 24 * 60 * 60 * 1000;
+    timers.push(setInterval(runBgCaldav, weekMs));
   }
 
   // Optional opt-in periodic correction list sync (strictly off by default).

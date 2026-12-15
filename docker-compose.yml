@@ -17,6 +17,11 @@ services:
       # MIHRAB_MQTT_URL: mqtt://mosquitto:1883
       # MIHRAB_MQTT_USER: homeassistant
       # MIHRAB_MQTT_PASS: secret
+      # MIHRAB_NEXTCLOUD_TALK_URL: https://cloud.home.lan/ocs/v2.php/apps/spreed/api/v1/bot/TOKEN/message
+      # MIHRAB_NEXTCLOUD_TALK_SECRET: your-bot-secret
+      # MIHRAB_CALDAV_URL: https://cloud.home.lan/remote.php/dav/calendars/USER/prayers/
+      # MIHRAB_CALDAV_USER: USER
+      # MIHRAB_CALDAV_PASS: APP_PASSWORD
       # MIHRAB_AUTO_SYNC: "1"
       # MIHRAB_CLOCK: 24h
       # MIHRAB_CORS: "1"

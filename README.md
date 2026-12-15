@@ -1,0 +1,110 @@
+# mihrab-cli
+
+Offline-first Islamic prayer times CLI and status-bar companion, powered by [`mihrab-methods`](https://github.com/MihrabHQ/mihrab-methods).
+
+Matches the published timetables of 28 national and regional authorities to the minute — including Diyanet, Islamiska Förbundet in Sweden, Saudi Arabia's Umm al-Qura, Morocco's Habous, Algeria's Ministry of Religious Affairs, Indonesia's Kemenag, Egypt, Norway (Islamsk Råd), Oman, the UAE, Qatar, Kuwait, the Maldives, Austria (IGGÖ), South Africa (MJC), UK Wifaqul Ulama, and more — completely offline, with zero telemetry.
+
+For coordinates outside those authorities, `mihrab` offers an explicit `adhan` calculation fallback (`--method mwl|isna|...`), clearly labelled `fallback`.
+
+## Install
+
+```sh
+npm install -g mihrab-cli
+```
+
+Or run directly without installing:
+
+```sh
+npx mihrab-cli --city Stockholm
+```
+
+Requires Node.js 18 or later.
+
+## Quick start
+
+```sh
+# One-time interactive setup (stored in $XDG_CONFIG_HOME/mihrab/config.json)
+mihrab init
+
+# Non-interactive setup (great for dotfiles)
+mihrab init --city Stockholm --authority sweden
+
+# Today's times, countdown, Hijri date, and certification status
+mihrab
+
+# Include Islamic midnight and last third of the night
+mihrab --night
+
+# Tomorrow or any specific date
+mihrab tomorrow
+mihrab 2027-03-01
+
+# Next prayer one-liner
+mihrab next
+
+# Week or month timetable
+mihrab week
+mihrab month 2027-03
+
+# Qibla bearing and distance to the Kaaba
+mihrab qibla
+
+# Live ticking countdown with desktop notifications or a custom shell hook
+mihrab watch --notify
+mihrab watch --on-prayer 'notify-send "Prayer time" "$MIHRAB_PRAYER_LABEL ($MIHRAB_TIME)"'
+```
+
+## Status bars, prompts & calendar export
+
+### Waybar
+```jsonc
+"custom/mihrab": {
+  "exec": "mihrab next --waybar",
+  "return-type": "json",
+  "interval": 30
+}
+```
+Outputs `{"text", "tooltip", "class", "alt"}` where `class` switches from `normal` to `soon` (≤ 15 min) and `now` (≤ 1 min).
+
+### tmux
+```tmux
+set -g status-right '#(mihrab next --tmux) | %H:%M'
+```
+
+### Custom format (Starship / Polybar / scripts)
+```sh
+mihrab next --format "{next} {time} ({in})"
+```
+Supported tokens: `{next}`, `{next_key}`, `{time}`, `{in}`, `{in_hms}`, `{minutes}`, `{prev}`, `{prev_time}`, `{place}`, `{authority}`, `{date}`, `{hijri}`.
+
+### Export to Calendar (`.ics`) or CSV
+```sh
+mihrab month 2027-03 --ics --alarm 10 > ramadan.ics
+mihrab month 2027-03 --csv > march.csv
+```
+
+### Shell completions
+```sh
+# bash
+eval "$(mihrab completions bash)"
+# zsh
+eval "$(mihrab completions zsh)"
+# fish
+mihrab completions fish | source
+```
+
+## Privacy & offline updates
+
+- **100% offline by default.** `mihrab` never guesses your location by IP, never phones home, and collects no analytics.
+- **Opt-in correction sync:** Run `mihrab sync` when you want to check `mihrab-methods`'s public correction feed on GitHub for newer certified years. Cached lists are stored in `$XDG_CACHE_HOME/mihrab/corrections/` and applied automatically offline.
+
+## Related projects
+
+- [**Mihrab**](https://github.com/MihrabHQ/Mihrab) — the open-source prayer times, Quran, and hadith app for Android, iOS, macOS, Linux, Windows, and Web.
+- [**mihrab-methods**](https://github.com/MihrabHQ/mihrab-methods) — the underlying calculation library, ports (Python, Swift, Kotlin, Dart), and free HTTP API.
+
+Mihrab is independent and not affiliated with any religious authority.
+
+## Licence
+
+[MPL-2.0](LICENSE)

@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to `mihrab-cli` are recorded here.
+
+## Unreleased
+
+### Added
+- Initial release of `mihrab-cli` (`mihrab` binary):
+  - Offline-first prayer times across all certified authorities in `mihrab-methods`, with lazy per-authority loading for fast startup.
+  - Explicit `adhan` calculation fallback (`--method mwl|isna|egyptian|karachi|ummalqura|dubai|kuwait|qatar|singapore|tehran|turkey|moonsighting`) clearly labelled `fallback` for locations outside certified authorities.
+  - Commands: `mihrab` (today / `tomorrow` / `YYYY-MM-DD`), `next`, `week`, `month`, `qibla`, `init`, `places`, `authorities`, `watch`, `sync`, and `completions` (`bash`, `zsh`, `fish`).
+  - Status-bar and scripting formats: `--waybar`, `--tmux`, `--polybar`, `--format`, `--json`, `--plain`, `--csv`, `--ics` (with `--alarm`), and `NO_COLOR` support.
+  - Live countdown `watch` mode with `--on-prayer "<cmd>"` hooks and `--notify` desktop notifications.
+  - Opt-in `mihrab sync` to cache newer correction lists from `mihrab-methods` `main` into `$XDG_CACHE_HOME/mihrab/corrections/`.

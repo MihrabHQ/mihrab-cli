@@ -1,0 +1,61 @@
+{
+  "name": "mihrab-cli",
+  "version": "0.1.0",
+  "description": "Offline-first Islamic prayer times CLI and status-bar companion, matching published local timetables to the minute via mihrab-methods.",
+  "license": "MPL-2.0",
+  "author": "Hassan El Ghamri",
+  "type": "module",
+  "bin": {
+    "mihrab": "./bin/mihrab.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MihrabHQ/mihrab-cli.git"
+  },
+  "homepage": "https://github.com/MihrabHQ/mihrab-cli",
+  "bugs": {
+    "url": "https://github.com/MihrabHQ/mihrab-cli/issues"
+  },
+  "keywords": [
+    "prayer-times",
+    "prayer",
+    "salah",
+    "salat",
+    "namaz",
+    "islam",
+    "islamic",
+    "cli",
+    "terminal",
+    "waybar",
+    "tmux",
+    "polybar",
+    "offline",
+    "qibla",
+    "mihrab",
+    "mihrab-methods"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "preflight": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "adhan": "^4.4.3",
+    "mihrab-methods": "^1.38.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

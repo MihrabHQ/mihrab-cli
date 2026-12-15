@@ -1,0 +1,268 @@
+import fs from 'node:fs';
+import { parseArgs } from 'node:util';
+import type { AsrChoice, Authority } from 'mihrab-methods/core';
+import { runCompletions } from './commands/completions.js';
+import { runInit } from './commands/init.js';
+import { runNext } from './commands/next.js';
+import { runAuthorities, runPlaces } from './commands/places.js';
+import { runQibla } from './commands/qibla.js';
+import { runRange } from './commands/range.js';
+import { runSync } from './commands/sync.js';
+import { runToday } from './commands/today.js';
+import { runWatch } from './commands/watch.js';
+import {
+  getConfigPath,
+  mergeConfig,
+  parseEnvConfig,
+  readConfig,
+  type ClockFormat,
+  type FallbackMethodId,
+  type MihrabConfig,
+} from './config.js';
+import { createStyle, shouldUseColor } from './format/ansi.js';
+
+function readPackageVersion(): string {
+  try {
+    const pkgUrl = new URL('../../package.json', import.meta.url);
+    const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+export function helpText(): string {
+  return `mihrab — offline-first Islamic prayer times CLI (powered by mihrab-methods)
+
+Usage:
+  mihrab [today | tomorrow | YYYY-MM-DD] [options]
+  mihrab next [--format <tpl> | --waybar | --tmux | --polybar | --json | --plain]
+  mihrab week [--json | --csv | --ics]
+  mihrab month [YYYY-MM] [--json | --csv | --ics [--alarm <min>]]
+  mihrab qibla [--json | --plain]
+  mihrab watch [--notify] [--on-prayer "<cmd>"]
+  mihrab init [--city <name> | --lat <deg> --lon <deg>]
+  mihrab places [query] [--authority <id>]
+  mihrab authorities [--json]
+  mihrab sync [--authority <id> | --all]
+  mihrab completions <bash | zsh | fish>
+
+Location & calculation options:
+  --city <name>        Match a bundled place by name
+  --place-id <id>      Exact place id (e.g. sweden:stockholm)
+  --lat <deg>          Latitude in decimal degrees
+  --lon <deg>          Longitude in decimal degrees
+  --authority <id>     Certified authority (sweden, diyanet, saudi, norway, …)
+  --method <id>        Explicit adhan fallback (mwl, isna, egyptian, karachi, …)
+  --asr <choice>       Asr juristic choice: printed, shafii, hanafi
+  --12h / --24h        Clock format (default: 24h)
+  --night              Include Islamic midnight and last third of the night
+  --extra              Include authority extra columns (e.g. Tehran sunset/midnight)
+
+Output & scripting options:
+  --json               JSON output
+  --plain              Tab-separated plain output
+  --csv                CSV output (week / month)
+  --ics                iCalendar (.ics) output (week / month)
+  --alarm <minutes>    Reminder minutes before prayer in .ics
+  --prayers <list>     Comma-separated prayers for .ics (default: fajr,dhuhr,asr,maghrib,isha)
+  --waybar             Waybar JSON payload (next)
+  --tmux / --polybar   Compact single-line status format (next)
+  --format <tpl>       Custom template for next ({next}, {time}, {in}, {in_hms}, {prev}, {hijri})
+  --no-color           Disable ANSI colors (also honours NO_COLOR)
+  --config <path>      Custom config file path
+  -h, --help           Show this help
+  -v, --version        Show version`;
+}
+
+function parseAsr(raw?: string): AsrChoice | undefined {
+  if (!raw) return undefined;
+  const v = raw.toLowerCase();
+  if (v === 'shafi' || v === 'shafii') return 'shafii';
+  if (v === 'hanafi') return 'hanafi';
+  if (v === 'printed') return 'printed';
+  throw new Error(`Invalid --asr value "${raw}". Expected printed, shafii, or hanafi.`);
+}
+
+export async function main(argv: string[]): Promise<number> {
+  const parsed = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    strict: true,
+    options: {
+      city: { type: 'string' },
+      'place-id': { type: 'string' },
+      lat: { type: 'string' },
+      lon: { type: 'string' },
+      tz: { type: 'string' },
+      authority: { type: 'string' },
+      method: { type: 'string' },
+      asr: { type: 'string' },
+      '12h': { type: 'boolean', default: false },
+      '24h': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+      plain: { type: 'boolean', default: false },
+      csv: { type: 'boolean', default: false },
+      ics: { type: 'boolean', default: false },
+      alarm: { type: 'string' },
+      prayers: { type: 'string' },
+      night: { type: 'boolean', default: false },
+      extra: { type: 'boolean', default: false },
+      waybar: { type: 'boolean', default: false },
+      tmux: { type: 'boolean', default: false },
+      polybar: { type: 'boolean', default: false },
+      format: { type: 'string' },
+      'on-prayer': { type: 'string' },
+      notify: { type: 'boolean', default: false },
+      all: { type: 'boolean', default: false },
+      limit: { type: 'string' },
+      'no-color': { type: 'boolean', default: false },
+      config: { type: 'string' },
+      help: { type: 'boolean', short: 'h', default: false },
+      version: { type: 'boolean', short: 'v', default: false },
+    },
+  });
+
+  const v = parsed.values;
+  if (v.help) {
+    process.stdout.write(`${helpText()}\n`);
+    return 0;
+  }
+  if (v.version) {
+    process.stdout.write(`${readPackageVersion()}\n`);
+    return 0;
+  }
+
+  const style = createStyle(shouldUseColor(Boolean(v['no-color'])));
+  const configPath = getConfigPath(v.config);
+
+  const flagCfg: Partial<MihrabConfig> = {};
+  if (v.city !== undefined) flagCfg.city = v.city;
+  if (v['place-id'] !== undefined) flagCfg.placeId = v['place-id'];
+  if (v.lat !== undefined) {
+    const n = Number(v.lat);
+    if (!Number.isFinite(n) || n < -90 || n > 90) throw new Error(`Invalid --lat "${v.lat}".`);
+    flagCfg.lat = n;
+  }
+  if (v.lon !== undefined) {
+    const n = Number(v.lon);
+    if (!Number.isFinite(n) || n < -180 || n > 180) throw new Error(`Invalid --lon "${v.lon}".`);
+    flagCfg.lon = n;
+  }
+  if (v.tz !== undefined) flagCfg.tz = v.tz;
+  if (v.authority !== undefined) flagCfg.authority = v.authority.toLowerCase() as Authority;
+  if (v.method !== undefined) flagCfg.method = v.method.toLowerCase() as FallbackMethodId;
+  const asr = parseAsr(v.asr);
+  if (asr) flagCfg.asr = asr;
+  if (v['12h']) flagCfg.clock = '12h' as ClockFormat;
+  else if (v['24h']) flagCfg.clock = '24h' as ClockFormat;
+
+  const [cmd, arg1] = parsed.positionals;
+
+  if (cmd === 'completions') {
+    process.stdout.write(`${runCompletions(arg1)}\n`);
+    return 0;
+  }
+  if (cmd === 'authorities') {
+    const out = await runAuthorities({ json: Boolean(v.json), style });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+  if (cmd === 'places') {
+    const limit = v.limit ? Number(v.limit) : undefined;
+    const out = await runPlaces({
+      query: arg1,
+      authority: v.authority?.toLowerCase(),
+      limit: limit && Number.isFinite(limit) ? limit : undefined,
+      json: Boolean(v.json),
+      style,
+    });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+  if (cmd === 'init') {
+    const out = await runInit({ configPath, flags: flagCfg, style });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+
+  const fileCfg = readConfig(configPath);
+  const envCfg = parseEnvConfig();
+  const cfg = mergeConfig(fileCfg, envCfg, flagCfg);
+
+  if (cmd === 'next') {
+    const out = await runNext(cfg, {
+      format: v.format,
+      waybar: Boolean(v.waybar),
+      tmux: Boolean(v.tmux),
+      polybar: Boolean(v.polybar),
+      json: Boolean(v.json),
+      plain: Boolean(v.plain),
+    });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+
+  if (cmd === 'week' || cmd === 'month') {
+    const alarmMinutes = v.alarm !== undefined ? Number(v.alarm) : undefined;
+    if (alarmMinutes !== undefined && (!Number.isFinite(alarmMinutes) || alarmMinutes < 0)) {
+      throw new Error(`Invalid --alarm "${v.alarm}".`);
+    }
+    const out = await runRange(cfg, {
+      kind: cmd,
+      monthArg: cmd === 'month' ? arg1 : undefined,
+      json: Boolean(v.json),
+      csv: Boolean(v.csv),
+      ics: Boolean(v.ics),
+      alarmMinutes,
+      prayersArg: v.prayers,
+      style,
+    });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+
+  if (cmd === 'qibla') {
+    const out = await runQibla(cfg, {
+      json: Boolean(v.json),
+      plain: Boolean(v.plain),
+      style,
+    });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+
+  if (cmd === 'watch') {
+    await runWatch(cfg, {
+      onPrayer: v['on-prayer'],
+      notify: Boolean(v.notify),
+      night: Boolean(v.night),
+      extra: Boolean(v.extra),
+      style,
+    });
+    return 0;
+  }
+
+  if (cmd === 'sync') {
+    const out = await runSync(cfg, {
+      all: Boolean(v.all),
+      authority: v.authority?.toLowerCase(),
+      json: Boolean(v.json),
+      style,
+    });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+
+  // Default: today / tomorrow / yesterday / YYYY-MM-DD
+  const out = await runToday(cfg, {
+    dateArg: cmd,
+    json: Boolean(v.json),
+    plain: Boolean(v.plain),
+    night: Boolean(v.night),
+    extra: Boolean(v.extra),
+    style,
+  });
+  process.stdout.write(`${out}\n`);
+  return 0;
+}

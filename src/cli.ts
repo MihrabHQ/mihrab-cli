@@ -20,6 +20,7 @@ import { runSync } from './commands/sync.js';
 import { runToday } from './commands/today.js';
 import { runWatch } from './commands/watch.js';
 import {
+  getCacheDir,
   getConfigPath,
   mergeConfig,
   parseEnvConfig,
@@ -55,6 +56,7 @@ Usage:
   mihrab caldav-sync --caldav-url <url> --caldav-user <user> --caldav-pass <pass> [--days <n>] [--alarm <min>] [--duration <min>] [--busy]
   mihrab quran <reciters | status | download <id> [--surahs 1-10] | remove <id | --all>>
   mihrab init [--city <name> | --lat <deg> --lon <deg>]
+  mihrab config [--json]
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
   mihrab sync [--authority <id> | --all]
@@ -288,6 +290,30 @@ export async function main(argv: string[]): Promise<number> {
   const fileCfg = readConfig(configPath);
   const envCfg = parseEnvConfig();
   const cfg = mergeConfig(fileCfg, envCfg, flagCfg);
+
+  if (cmd === 'config') {
+    const info = {
+      configPath,
+      configExists: fs.existsSync(configPath),
+      cacheDir: getCacheDir(),
+      effective: cfg,
+    };
+    if (v.json) {
+      process.stdout.write(`${JSON.stringify(info, null, 2)}\n`);
+    } else {
+      const lines = [
+        `${style.bold('Config file:')} ${configPath} ${info.configExists ? style.green('(present)') : style.dim('(not created yet)')}`,
+        `${style.bold('Cache dir:')}   ${info.cacheDir}`,
+        `${style.bold('Effective:')}`,
+        ...Object.entries(cfg).map(([k, val]) => `  ${k.padEnd(12)} ${String(val)}`),
+      ];
+      if (Object.keys(cfg).length === 0) {
+        lines.push(`  ${style.dim('(empty — run "mihrab init" to configure)')}`);
+      }
+      process.stdout.write(`${lines.join('\n')}\n`);
+    }
+    return 0;
+  }
 
   if (cmd === 'next') {
     const out = await runNext(cfg, {

@@ -242,6 +242,79 @@ export async function handleSubsonicRequest(
     return true;
   }
 
+  if (endpoint === 'getUser') {
+    const username = params.get('username') || opts.username || 'mihrab';
+    sendSubsonic(
+      req,
+      res,
+      params,
+      {
+        user: {
+          username,
+          scrobblingEnabled: false,
+          adminRole: false,
+          settingsRole: false,
+          downloadRole: true,
+          uploadRole: false,
+          playlistRole: false,
+          coverArtRole: false,
+          commentRole: false,
+          podcastRole: false,
+          streamRole: true,
+          jukeboxRole: false,
+          shareRole: false,
+        },
+      },
+      'ok',
+      corsHeaders,
+    );
+    return true;
+  }
+
+  if (endpoint === 'getGenres') {
+    sendSubsonic(
+      req,
+      res,
+      params,
+      {
+        genres: {
+          genre: [{ songCount: RECITERS.length * 114, albumCount: RECITERS.length, value: 'Quran' }],
+        },
+      },
+      'ok',
+      corsHeaders,
+    );
+    return true;
+  }
+
+  if (endpoint === 'getPlaylists') {
+    sendSubsonic(req, res, params, { playlists: { playlist: [] } }, 'ok', corsHeaders);
+    return true;
+  }
+
+  if (endpoint === 'getStarred' || endpoint === 'getStarred2') {
+    const key = endpoint === 'getStarred2' ? 'starred2' : 'starred';
+    sendSubsonic(req, res, params, { [key]: {} }, 'ok', corsHeaders);
+    return true;
+  }
+
+  if (endpoint === 'getRandomSongs') {
+    const size = Math.min(50, Math.max(1, Number(params.get('size') ?? 10) || 10));
+    const songs = Array.from({ length: size }, () => {
+      const r = RECITERS[Math.floor(Math.random() * RECITERS.length)]!;
+      const s = 1 + Math.floor(Math.random() * 114);
+      return songObj(r, s);
+    });
+    sendSubsonic(req, res, params, { randomSongs: { song: songs } }, 'ok', corsHeaders);
+    return true;
+  }
+
+  if (endpoint === 'scrobble') {
+    // Privacy-first no-op: no play history is stored.
+    sendSubsonic(req, res, params, {}, 'ok', corsHeaders);
+    return true;
+  }
+
   if (endpoint === 'getOpenSubsonicExtensions') {
     sendSubsonic(req, res, params, { openSubsonicExtensions: [] }, 'ok', corsHeaders);
     return true;
@@ -398,22 +471,83 @@ export async function handleSubsonicRequest(
         sendSubsonic(req, res, params, { error: { code: 0, message: `Upstream audio returned ${upstream.status}.` } }, 'failed', corsHeaders);
         return true;
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      try {
-        fs.mkdirSync(localDir, { recursive: true });
-        const tmp = `${localPath}.tmp.${process.pid}`;
-        fs.writeFileSync(tmp, buf);
-        fs.renameSync(tmp, localPath);
-      } catch {
-        // If cache dir is read-only, still stream the fetched buffer cleanly.
-      }
-      res.writeHead(200, {
+      const upstreamLen = upstream.headers.get('content-length');
+      const headers: Record<string, string> = {
         'Content-Type': 'audio/mpeg',
         'Accept-Ranges': 'bytes',
-        'Content-Length': String(buf.length),
+        ...(upstreamLen ? { 'Content-Length': upstreamLen } : {}),
         ...corsHeaders,
-      });
-      res.end(req.method === 'HEAD' ? undefined : buf);
+      };
+      if (req.method === 'HEAD') {
+        res.writeHead(200, headers);
+        res.end();
+        return true;
+      }
+
+      // Stream chunks immediately to the client while teeing to a temp cache file.
+      let tmpPath: string | null = null;
+      let cacheStream: fs.WriteStream | null = null;
+      try {
+        fs.mkdirSync(localDir, { recursive: true });
+        tmpPath = `${localPath}.tmp.${process.pid}.${Date.now()}`;
+        cacheStream = fs.createWriteStream(tmpPath);
+        cacheStream.on('error', () => {
+          cacheStream = null;
+        });
+      } catch {
+        tmpPath = null;
+        cacheStream = null;
+      }
+
+      res.writeHead(200, headers);
+      if (upstream.body) {
+        const reader = upstream.body.getReader();
+        let aborted = false;
+        res.once('close', () => {
+          if (!res.writableEnded) {
+            aborted = true;
+            void reader.cancel().catch(() => {});
+          }
+        });
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              const chunk = Buffer.from(value);
+              if (!res.destroyed) res.write(chunk);
+              if (cacheStream) cacheStream.write(chunk);
+            }
+          }
+          if (cacheStream && tmpPath && !aborted) {
+            await new Promise<void>(resolve => cacheStream!.end(() => resolve()));
+            try {
+              fs.renameSync(tmpPath, localPath);
+            } catch {
+              fs.rmSync(tmpPath, { force: true });
+            }
+          } else if (tmpPath) {
+            cacheStream?.destroy();
+            fs.rmSync(tmpPath, { force: true });
+          }
+          if (!res.writableEnded) res.end();
+        } catch {
+          cacheStream?.destroy();
+          if (tmpPath) fs.rmSync(tmpPath, { force: true });
+          if (!res.writableEnded) res.end();
+        }
+      } else {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.end(buf);
+        if (tmpPath) {
+          try {
+            fs.writeFileSync(tmpPath, buf);
+            fs.renameSync(tmpPath, localPath);
+          } catch {
+            fs.rmSync(tmpPath, { force: true });
+          }
+        }
+      }
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

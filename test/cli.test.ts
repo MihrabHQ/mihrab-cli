@@ -59,6 +59,10 @@ describe('CLI end-to-end', () => {
 
       const bashComp = runCli(['completions', 'bash']);
       assert.ok(bashComp.includes('_mihrab_completions'));
+
+      const cfgJson = JSON.parse(runCli(['config', '--json', '--config', cfgPath]));
+      assert.equal(cfgJson.configExists, true);
+      assert.equal(cfgJson.effective.authority, 'sweden');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

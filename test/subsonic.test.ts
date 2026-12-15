@@ -82,6 +82,25 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
     const coverRes = await fetch(`${baseUrl}/rest/getCoverArt?${authQ}&id=cover-balilah`);
     assert.equal(coverRes.status, 200);
     assert.match(coverRes.headers.get('content-type') ?? '', /image\/svg\+xml/);
+
+    // Client-compatibility endpoints (Symfonium, Feishin, Tempo, HA Music Assistant)
+    const user = (await (await fetch(`${baseUrl}/rest/getUser?${authQ}&username=hassan&f=json`)).json()) as Record<string, any>;
+    assert.equal(user['subsonic-response'].user.streamRole, true);
+
+    const genres = (await (await fetch(`${baseUrl}/rest/getGenres?${authQ}&f=json`)).json()) as Record<string, any>;
+    assert.equal(genres['subsonic-response'].genres.genre[0].value, 'Quran');
+
+    const playlists = (await (await fetch(`${baseUrl}/rest/getPlaylists?${authQ}&f=json`)).json()) as Record<string, any>;
+    assert.deepEqual(playlists['subsonic-response'].playlists.playlist, []);
+
+    const starred2 = (await (await fetch(`${baseUrl}/rest/getStarred2?${authQ}&f=json`)).json()) as Record<string, any>;
+    assert.equal(starred2['subsonic-response'].status, 'ok');
+
+    const random = (await (await fetch(`${baseUrl}/rest/getRandomSongs?${authQ}&size=3&f=json`)).json()) as Record<string, any>;
+    assert.equal(random['subsonic-response'].randomSongs.song.length, 3);
+
+    const scrobble = (await (await fetch(`${baseUrl}/rest/scrobble?${authQ}&id=song-balilah-001&f=json`)).json()) as Record<string, any>;
+    assert.equal(scrobble['subsonic-response'].status, 'ok');
   });
 
   it('streams surah MP3, caches locally, and serves Range requests from disk without re-fetching', async () => {

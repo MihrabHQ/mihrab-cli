@@ -10,6 +10,7 @@ const COMMANDS = [
   'ramadan',
   'qibla',
   'init',
+  'config',
   'places',
   'authorities',
   'watch',
@@ -126,6 +127,7 @@ _mihrab() {
     'ramadan:Show full Ramadan Suhoor and Iftar timetable'
     'qibla:Show Qibla direction and distance'
     'init:Configure default location'
+    'config:Show active config paths and effective settings'
     'places:Search bundled places'
     'authorities:List all certified authorities'
     'watch:Live countdown with optional prayer hooks'

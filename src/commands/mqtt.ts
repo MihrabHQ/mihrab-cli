@@ -156,8 +156,18 @@ export async function startMqttBridge(
     client.publish(stateTopic, JSON.stringify(state), { retain: true, qos: 1 });
   };
 
+  const discoveryPrefix = (opts.discoveryPrefix || 'homeassistant').replace(/\/+$/, '');
+  const birthTopic = `${discoveryPrefix}/status`;
+
   client.on('connect', () => {
     publishAll();
+    client.subscribe(birthTopic, { qos: 1 });
+  });
+
+  client.on('message', (topic, payload) => {
+    if (topic === birthTopic && payload.toString('utf8').trim() === 'online') {
+      publishAll();
+    }
   });
 
   client.on('error', err => {

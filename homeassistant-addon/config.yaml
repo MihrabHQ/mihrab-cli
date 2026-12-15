@@ -9,6 +9,12 @@ arch:
 startup: application
 boot: auto
 init: false
+ingress: true
+ingress_port: 3847
+panel_icon: mdi:mosque
+panel_title: Mihrab
+services:
+  - mqtt:want
 ports:
   3847/tcp: 3847
 ports_description:

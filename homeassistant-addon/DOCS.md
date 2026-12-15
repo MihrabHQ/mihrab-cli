@@ -10,7 +10,13 @@ Offline-first Islamic prayer times server matching the published timetables of 2
 
 ## Zero-YAML MQTT Auto-Discovery
 
-Set `mqtt_url` (for example `mqtt://core-mosquitto:1883`) plus `mqtt_user` and `mqtt_pass`. A **Mihrab** device with all prayer timestamp sensors, `Next Prayer`, `Hijri Date`, `Qibla Bearing`, `Ramadan`, `Friday`, and `Timetable Certified` binary sensors will appear automatically under **Settings → Devices & services → MQTT**.
+If the official **Mosquitto broker** add-on is installed, Mihrab discovers its host and credentials automatically — leave `mqtt_url` blank and start the add-on. To use an external broker, set `mqtt_url`, `mqtt_user`, and `mqtt_pass`.
+
+A **Mihrab** device with all prayer timestamp sensors, `Next Prayer`, `Hijri Date`, `Qibla Bearing`, `Ramadan`, `Friday`, and `Timetable Certified` binary sensors will appear automatically under **Settings → Devices & services → MQTT**, and stays online across Home Assistant restarts.
+
+## Sidebar Dashboard (Ingress)
+
+Enable **Show in sidebar** on the add-on info page to access the zero-JS Mihrab dashboard directly inside Home Assistant (including remotely via Nabu Casa / HA Companion App).
 
 ## HTTP Endpoints (Port 3847)
 

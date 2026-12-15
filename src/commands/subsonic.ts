@@ -10,6 +10,7 @@ export interface SubsonicOptions {
   username?: string;
   password?: string;
   quranDir?: string;
+  version?: string;
   fetchFn?: typeof fetch;
 }
 
@@ -54,13 +55,14 @@ function sendSubsonic(
   payload: Record<string, unknown>,
   status: 'ok' | 'failed' = 'ok',
   corsHeaders: Record<string, string> = {},
+  serverVersion = '0.1.0',
 ): void {
   const format = (params.get('f') || 'xml').toLowerCase();
   const envelope: Record<string, unknown> = {
     status,
     version: SUBSONIC_VERSION,
     type: 'mihrab-cli',
-    serverVersion: '0.1.0',
+    serverVersion,
     openSubsonic: true,
     ...payload,
   };
@@ -80,7 +82,7 @@ function sendSubsonic(
     .join('');
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<subsonic-response xmlns="http://subsonic.org/restapi" status="${status}" version="${SUBSONIC_VERSION}" type="mihrab-cli" serverVersion="0.1.0" openSubsonic="true">${inner}</subsonic-response>`;
+    `<subsonic-response xmlns="http://subsonic.org/restapi" status="${status}" version="${SUBSONIC_VERSION}" type="mihrab-cli" serverVersion="${xmlEsc(serverVersion)}" openSubsonic="true">${inner}</subsonic-response>`;
   res.writeHead(200, {
     'Content-Type': 'application/xml; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -220,20 +222,23 @@ export async function handleSubsonicRequest(
   corsHeaders: Record<string, string>,
 ): Promise<boolean> {
   if (!pathname.startsWith('/rest/')) return false;
+  const reply = (payload: Record<string, unknown>, status: 'ok' | 'failed' = 'ok') =>
+    sendSubsonic(req, res, params, payload, status, corsHeaders, opts.version ?? '0.1.0');
+
   if (!opts.enabled) {
-    sendSubsonic(req, res, params, { error: { code: 50, message: 'Subsonic API is not enabled. Start serve with --subsonic.' } }, 'failed', corsHeaders);
+    reply({ error: { code: 50, message: 'Subsonic API is not enabled. Start serve with --subsonic.' } }, 'failed');
     return true;
   }
 
   if (!checkSubsonicAuth(params, opts)) {
-    sendSubsonic(req, res, params, { error: { code: 40, message: 'Wrong username or password.' } }, 'failed', corsHeaders);
+    reply({ error: { code: 40, message: 'Wrong username or password.' } }, 'failed');
     return true;
   }
 
   const endpoint = pathname.slice('/rest/'.length).replace(/\.view$/i, '');
 
   if (endpoint === 'ping') {
-    sendSubsonic(req, res, params, {}, 'ok', corsHeaders);
+    reply({});
     return true;
   }
 

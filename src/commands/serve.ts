@@ -198,7 +198,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           res,
           pathname,
           params,
-          opts.subsonic ?? { enabled: false },
+          { ...(opts.subsonic ?? { enabled: false }), version: opts.version },
           corsHeaders,
         );
         return;

@@ -37,8 +37,9 @@ Requires Node.js 18 or later (when installed via npm).
 # One-time interactive setup (stored in $XDG_CONFIG_HOME/mihrab/config.json)
 mihrab init
 
-# Non-interactive setup (great for dotfiles)
+# Non-interactive setup (great for dotfiles) & inspect active config
 mihrab init --city Stockholm --authority sweden
+mihrab config
 
 # Today's times, countdown, Hijri date, and certification status
 mihrab
@@ -124,20 +125,27 @@ docker compose up -d
 
 | Endpoint | Format | Use case |
 |---|---|---|
-| `GET /` | HTML (zero JS, auto-refresh) | Wall tablet, kiosk, browser bookmark |
+| `GET /` | HTML (zero JS, auto-refresh, `?compact=1`) | Wall tablet, kiosk, Nextcloud External Sites |
 | `GET /health` | JSON | Docker healthcheck, Uptime Kuma |
 | `GET /api/today`, `/api/day/YYYY-MM-DD` | JSON | Full day times, Hijri, night thirds, next prayer |
 | `GET /api/next` | JSON | Homepage, Glance, TRMNL, scripts |
-| `GET /api/ha` | JSON (flat ISO timestamps) | Home Assistant `device_class: timestamp` sensors |
+| `GET /api/ha` | JSON (flat ISO timestamps) | Home Assistant `device_class: timestamp` sensors + `is_ramadan` / `is_friday` / `in_last_third` |
 | `GET /api/week`, `/api/month`, `/api/ramadan` | JSON / CSV | Dashboards, spreadsheets (`?format=csv`) |
 | `GET /api/qibla` | JSON | Bearing, compass, distance |
 | `GET /calendar.ics` | iCalendar | Live calendar subscription (`?days=30&alarm=10&duration=20&busy=1`) |
-| `GET /feed.xml` | RSS 2.0 | FreshRSS, Glance RSS widget, feed readers (`?days=7`) |
+| `GET /feed.xml` | RSS 2.0 | FreshRSS, Nextcloud News, Glance RSS widget (`?days=7`) |
 | `GET /metrics` | Prometheus | Grafana / Prometheus monitoring |
+| `GET /rest/*` *(opt-in `--subsonic`)* | OpenSubsonic / Subsonic | Quran tilawah (13 verified reciters, 114 surahs) for Symfonium, Tempo, Amperfy, Feishin, HA Music Assistant |
 
 Every endpoint defaults to your configured location and accepts query overrides (`?city=`, `?lat=&lon=`, `?authority=`, `?method=`, `?asr=`, `?clock=12h|24h`). Pass `--cors` (or `MIHRAB_CORS=1`) if browser dashboards on another origin fetch the API directly.
 
-For single-container push alerts, pass `--webhook <url>` (works with ntfy, Gotify, and Home Assistant webhooks, plus `--before <min>` and `--prayers <list>`). Pass `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) to opt into weekly background correction-list updates. See [docs/homelab.md](docs/homelab.md) for copy-paste configs for Home Assistant, Homepage, Glance, ntfy, Caddy, and Prometheus.
+### Homelab integrations
+- **Home Assistant:** Zero-YAML MQTT Auto-Discovery (`--mqtt`), Home Assistant OS Add-on (`repository.yaml` + `homeassistant-addon/` with sidebar Ingress & Supervisor Mosquitto auto-discovery), `/api/ha` timestamp sensors, and a ready-to-import Adhan blueprint ([docs/ha-adhan-blueprint.yaml](docs/ha-adhan-blueprint.yaml)).
+- **Nextcloud:** Direct CalDAV calendar sync (`mihrab caldav-sync`), native HMAC-SHA256 Nextcloud Talk Bot alerts (`--talk-url` / `--talk-secret`), compact dashboard embed (`/?compact=1`), and RSS feed.
+- **Quran Tilawah (Subsonic):** Opt-in `--subsonic` server with on-demand local caching, byte-range seeking, and CLI cache management (`mihrab quran reciters|status|download|remove`).
+- **Push alerts & auto-sync:** Optional `--webhook <url>` (ntfy/Gotify/HA) with `--before <min>` and `--prayers <list>`, plus strictly opt-in `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) for weekly background correction-list updates.
+
+See [docs/homelab.md](docs/homelab.md) for copy-paste configs for Docker Compose, Home Assistant, Nextcloud, Homepage, Glance, ntfy, Subsonic players, Caddy, and Prometheus.
 
 ## Privacy & offline updates
 

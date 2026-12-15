@@ -7,6 +7,12 @@ import { runNext } from './commands/next.js';
 import { runCaldavSync } from './commands/nextcloud.js';
 import { runAuthorities, runPlaces } from './commands/places.js';
 import { runQibla } from './commands/qibla.js';
+import {
+  runQuranDownload,
+  runQuranReciters,
+  runQuranRemove,
+  runQuranStatus,
+} from './commands/quran.js';
 import { runRamadan } from './commands/ramadan.js';
 import { parsePrayersArg, runRange } from './commands/range.js';
 import { runServe } from './commands/serve.js';
@@ -47,6 +53,7 @@ Usage:
   mihrab watch [--notify] [--on-prayer "<cmd>"] [--before <min>] [--prayers <list>]
   mihrab serve [--host <addr>] [--port <port>] [--title <name>] [--base-url <url>] [--cors] [--webhook <url>] [--mqtt <url>] [--talk-url <url> --talk-secret <secret>] [--auto-sync]
   mihrab caldav-sync --caldav-url <url> --caldav-user <user> --caldav-pass <pass> [--days <n>] [--alarm <min>] [--duration <min>] [--busy]
+  mihrab quran <reciters | status | download <id> [--surahs 1-10] | remove <id | --all>>
   mihrab init [--city <name> | --lat <deg> --lon <deg>]
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
@@ -99,6 +106,7 @@ Output & scripting options:
   --subsonic-user <u>  Subsonic username (or MIHRAB_SUBSONIC_USER)
   --subsonic-pass <p>  Subsonic password (or MIHRAB_SUBSONIC_PASS)
   --quran-dir <path>   Local cache directory for Quran MP3s (or MIHRAB_QURAN_DIR)
+  --surahs <list>      Surah numbers/ranges for quran download (e.g. 1,18,36 or 1-10)
   --auto-sync          Opt-in weekly correction sync on serve (or MIHRAB_AUTO_SYNC=1)
   --config <path>      Custom config file path
   -h, --help           Show this help
@@ -167,6 +175,7 @@ export async function main(argv: string[]): Promise<number> {
       'subsonic-user': { type: 'string' },
       'subsonic-pass': { type: 'string' },
       'quran-dir': { type: 'string' },
+      surahs: { type: 'string' },
       'auto-sync': { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       limit: { type: 'string' },
@@ -211,11 +220,47 @@ export async function main(argv: string[]): Promise<number> {
   if (v['12h']) flagCfg.clock = '12h' as ClockFormat;
   else if (v['24h']) flagCfg.clock = '24h' as ClockFormat;
 
-  const [cmd, arg1] = parsed.positionals;
+  const [cmd, arg1, arg2] = parsed.positionals;
 
   if (cmd === 'completions') {
     process.stdout.write(`${runCompletions(arg1)}\n`);
     return 0;
+  }
+  if (cmd === 'quran') {
+    const sub = (arg1 ?? 'status').toLowerCase();
+    if (sub === 'reciters') {
+      process.stdout.write(`${runQuranReciters({ quranDir: v['quran-dir'], json: Boolean(v.json), style })}\n`);
+      return 0;
+    }
+    if (sub === 'status') {
+      process.stdout.write(`${runQuranStatus({ quranDir: v['quran-dir'], json: Boolean(v.json), style })}\n`);
+      return 0;
+    }
+    if (sub === 'download') {
+      const out = await runQuranDownload({
+        reciterId: arg2,
+        surahsArg: v.surahs,
+        quranDir: v['quran-dir'],
+        json: Boolean(v.json),
+        style,
+        onProgress: !v.json && process.stderr.isTTY ? msg => process.stderr.write(`\r${msg.padEnd(40)}`) : undefined,
+      });
+      if (!v.json && process.stderr.isTTY) process.stderr.write('\n');
+      process.stdout.write(`${out}\n`);
+      return 0;
+    }
+    if (sub === 'remove' || sub === 'rm') {
+      const out = runQuranRemove({
+        reciterId: arg2,
+        all: Boolean(v.all),
+        quranDir: v['quran-dir'],
+        json: Boolean(v.json),
+        style,
+      });
+      process.stdout.write(`${out}\n`);
+      return 0;
+    }
+    throw new Error(`Unknown quran subcommand "${sub}". Expected: reciters, status, download, remove.`);
   }
   if (cmd === 'authorities') {
     const out = await runAuthorities({ json: Boolean(v.json), style });

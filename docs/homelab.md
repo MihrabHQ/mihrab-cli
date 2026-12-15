@@ -215,6 +215,16 @@ Enable `--subsonic` (or `MIHRAB_SUBSONIC=1` + `MIHRAB_SUBSONIC_USER` / `MIHRAB_S
 - **Albums:** Complete Mushaf per reciter
 - **Tracks:** `001 Al-Fatihah` … `114 An-Nas`
 - **Caching:** Surahs are fetched on demand and cached locally under `--quran-dir` (default `/home/node/.cache/mihrab/quran`), serving subsequent plays and byte-range seeks completely offline.
+- **Managing server-side downloads:**
+  ```sh
+  # List reciters and how many surahs are cached locally
+  docker exec mihrab mihrab quran reciters
+  # Pre-download a full reciter (or specific surahs like --surahs 1,18,36,67)
+  docker exec mihrab mihrab quran download balilah
+  # Check disk usage or free space
+  docker exec mihrab mihrab quran status
+  docker exec mihrab mihrab quran remove balilah
+  ```
 
 ## 9. Prometheus & Grafana
 

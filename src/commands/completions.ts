@@ -15,6 +15,7 @@ const COMMANDS = [
   'watch',
   'serve',
   'caldav-sync',
+  'quran',
   'sync',
   'completions',
 ];
@@ -65,6 +66,7 @@ const FLAGS = [
   '--subsonic-user',
   '--subsonic-pass',
   '--quran-dir',
+  '--surahs',
   '--auto-sync',
   '--all',
   '--no-color',
@@ -129,6 +131,7 @@ _mihrab() {
     'watch:Live countdown with optional prayer hooks'
     'serve:Run personal homelab HTTP server (HTML, JSON API, RSS, ICS, Prometheus)'
     'caldav-sync:Push prayer times directly to a Nextcloud/CalDAV calendar'
+    'quran:Manage local Quran audio cache (reciters, status, download, remove)'
     'sync:Fetch newer correction lists from mihrab-methods'
     'completions:Print shell completion script'
   )

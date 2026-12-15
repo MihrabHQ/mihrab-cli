@@ -12,3 +12,4 @@ All notable changes to `mihrab-cli` are recorded here.
   - Status-bar and scripting formats: `--waybar`, `--tmux`, `--polybar`, `--format`, `--json`, `--plain`, `--csv`, `--ics` (with `--alarm`), and `NO_COLOR` support.
   - Live countdown `watch` mode with `--on-prayer "<cmd>"` hooks and `--notify` desktop notifications.
   - Opt-in `mihrab sync` to cache newer correction lists from `mihrab-methods` `main` into `$XDG_CACHE_HOME/mihrab/corrections/`.
+  - Multi-arch Docker image (`Dockerfile` + GHCR publish workflow for `linux/amd64` and `linux/arm64`).

@@ -18,7 +18,18 @@ Or run directly without installing:
 npx mihrab-cli --city Stockholm
 ```
 
-Requires Node.js 18 or later.
+### Docker (multi-arch `linux/amd64`, `linux/arm64`)
+
+Useful for homelab / self-hosted setups, cron containers, or machines without Node installed (for status bars like Waybar or tmux, prefer the native binary or `npm` install to avoid container startup latency):
+
+```sh
+docker run --rm ghcr.io/mihrabhq/mihrab-cli --city Stockholm --night
+docker run --rm ghcr.io/mihrabhq/mihrab-cli month 2027-03 --ics --city Stockholm > ramadan.ics
+```
+
+Pass `MIHRAB_CITY`, `MIHRAB_AUTHORITY`, or `MIHRAB_PLACE_ID` as environment variables, or mount a persistent config directory at `/home/node/.config/mihrab`. For `--method` fallback outside certified authorities, also pass `-e TZ=<IANA zone>`.
+
+Requires Node.js 18 or later (when installed via npm).
 
 ## Quick start
 

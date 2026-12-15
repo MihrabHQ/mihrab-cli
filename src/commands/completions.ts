@@ -7,6 +7,7 @@ const COMMANDS = [
   'next',
   'week',
   'month',
+  'ramadan',
   'qibla',
   'init',
   'places',
@@ -30,6 +31,9 @@ const FLAGS = [
   '--csv',
   '--ics',
   '--alarm',
+  '--duration',
+  '--busy',
+  '--before',
   '--prayers',
   '--night',
   '--extra',
@@ -94,6 +98,7 @@ _mihrab() {
     'next:Show next prayer and countdown (status-bar friendly)'
     'week:Show 7-day prayer timetable'
     'month:Show monthly prayer timetable'
+    'ramadan:Show full Ramadan Suhoor and Iftar timetable'
     'qibla:Show Qibla direction and distance'
     'init:Configure default location'
     'places:Search bundled places'

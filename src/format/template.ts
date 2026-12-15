@@ -22,6 +22,8 @@ export function formatNextTemplate(
     '{minutes}': String(info.minutesUntil),
     '{prev}': info.prev ? PRAYER_LABELS[info.prev] : '',
     '{prev_time}': info.prevTime ? formatTimeDisplay(info.prevTime.printed, clock) : '',
+    '{current}': info.current ? PRAYER_LABELS[info.current] : '',
+    '{current_key}': info.current ?? '',
     '{place}': info.today.placeName,
     '{authority}': info.today.authority ?? info.today.fallbackMethod ?? '',
     '{date}': info.today.date,

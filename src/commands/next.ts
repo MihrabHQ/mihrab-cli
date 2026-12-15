@@ -43,6 +43,8 @@ export async function runNext(cfg: MihrabConfig, opts: NextOptions): Promise<str
         minutesUntil: info.minutesUntil,
         prev: info.prev,
         prevTime: info.prevTime ? formatTimeDisplay(info.prevTime.printed, clock) : null,
+        current: info.current,
+        currentLabel: info.current ? PRAYER_LABELS[info.current] : null,
         place: info.today.placeName,
         authority: info.today.authority,
         fallbackMethod: info.today.fallbackMethod,

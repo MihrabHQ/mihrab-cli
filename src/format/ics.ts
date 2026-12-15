@@ -27,9 +27,13 @@ export function formatIcs(opts: {
   days: ResolvedDay[];
   prayers?: readonly PrayerKey[];
   alarmMinutes?: number;
+  durationMinutes?: number;
+  busy?: boolean;
   now?: Date;
 }): string {
   const prayers = opts.prayers ?? DEFAULT_ICS_PRAYERS;
+  const durationMinutes = opts.durationMinutes ?? 15;
+  const transp = opts.busy ? 'OPAQUE' : 'TRANSPARENT';
   const stamp = formatIcsUtc(opts.now ?? new Date());
   const first = opts.days[0];
   const calName = first ? `Prayer Times — ${first.placeName}` : 'Prayer Times';
@@ -48,13 +52,14 @@ export function formatIcs(opts: {
     for (const key of prayers) {
       const t = day.times[key];
       const start = t.instant;
-      const end = new Date(start.getTime() + 15 * 60000);
+      const end = new Date(start.getTime() + durationMinutes * 60000);
       const uid = `mihrab-${day.placeId ?? 'coords'}-${day.date}-${key}@mihrab.local`;
       lines.push('BEGIN:VEVENT');
       lines.push(`UID:${escapeIcs(uid)}`);
       lines.push(`DTSTAMP:${stamp}`);
       lines.push(`DTSTART:${formatIcsUtc(start)}`);
       lines.push(`DTEND:${formatIcsUtc(end)}`);
+      lines.push(`TRANSP:${transp}`);
       lines.push(`SUMMARY:${escapeIcs(PRAYER_LABELS[key])}`);
       lines.push(
         `DESCRIPTION:${escapeIcs(`${PRAYER_LABELS[key]} (${t.printed}) — ${day.placeName} · ${day.authorityLabel}`)}`,

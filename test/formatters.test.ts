@@ -38,8 +38,8 @@ describe('formatters', () => {
     assert.ok(wb.text.includes('Asr'));
     assert.ok(wb.tooltip.includes('Stockholm'));
 
-    const rendered = formatNextTemplate('{next} at {time} ({in}) — {place}', info, '24h', hijri);
-    assert.equal(rendered, `Asr at ${day.times.asr.printed} (10m) — Stockholm`);
+    const rendered = formatNextTemplate('{current} -> {next} at {time} ({in}) — {place}', info, '24h', hijri);
+    assert.equal(rendered, `Dhuhr -> Asr at ${day.times.asr.printed} (10m) — Stockholm`);
   });
 
   it('produces RFC 4180 CSV and RFC 5545 ICS with VALARM', async () => {
@@ -50,9 +50,10 @@ describe('formatters', () => {
     assert.ok(csv.startsWith('date,fajr,sunrise,dhuhr,asr,maghrib,isha,status\r\n'));
     assert.ok(csv.includes('2026-12-15,'));
 
-    const ics = formatIcs({ days: [day], alarmMinutes: 10 });
+    const ics = formatIcs({ days: [day], alarmMinutes: 10, durationMinutes: 20, busy: true });
     assert.ok(ics.includes('BEGIN:VCALENDAR'));
     assert.ok(ics.includes('BEGIN:VEVENT'));
+    assert.ok(ics.includes('TRANSP:OPAQUE'));
     assert.ok(ics.includes('BEGIN:VALARM'));
     assert.ok(ics.includes('TRIGGER:-PT10M'));
     assert.ok(ics.includes('END:VCALENDAR'));

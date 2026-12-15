@@ -15,6 +15,8 @@ import { formatDayView } from '../format/table.js';
 export interface WatchOptions {
   onPrayer?: string;
   notify: boolean;
+  beforeMinutes?: number;
+  prayers?: readonly PrayerKey[];
   night: boolean;
   extra: boolean;
   style: Style;
@@ -37,7 +39,7 @@ export function triggerDesktopNotification(title: string, body: string): void {
 
 export function triggerPrayerHook(
   command: string,
-  meta: { prayer: PrayerKey; label: string; time: string; place: string; date: string },
+  meta: { prayer: PrayerKey; label: string; time: string; place: string; date: string; beforeMinutes?: number },
 ): void {
   spawn(command, {
     shell: true,
@@ -50,22 +52,29 @@ export function triggerPrayerHook(
       MIHRAB_TIME: meta.time,
       MIHRAB_PLACE: meta.place,
       MIHRAB_DATE: meta.date,
+      MIHRAB_BEFORE_MINUTES: String(meta.beforeMinutes ?? 0),
     },
   }).unref();
 }
+
+const DEFAULT_WATCH_PRAYERS: readonly PrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
 export function findReachedPrayer(
   day: ResolvedDay,
   nowMs: number,
   fired: Set<string>,
+  opts?: { beforeMinutes?: number; prayers?: readonly PrayerKey[] },
 ): { key: PrayerKey; printed: string } | null {
   if (!day.times) return null;
+  const beforeMs = Math.max(0, opts?.beforeMinutes ?? 0) * 60_000;
+  const allowed = opts?.prayers ?? DEFAULT_WATCH_PRAYERS;
   for (const key of PRAYER_KEYS) {
-    if (key === 'sunrise') continue;
+    if (!allowed.includes(key)) continue;
     const t = day.times[key];
-    const diff = nowMs - t.instant.getTime();
-    const fireId = `${day.date}:${key}`;
-    // Fire within a 30-second window after the prayer minute begins, at most once.
+    const triggerMs = t.instant.getTime() - beforeMs;
+    const diff = nowMs - triggerMs;
+    const fireId = `${day.date}:${key}:${opts?.beforeMinutes ?? 0}`;
+    // Fire within a 30-second window after the trigger moment, at most once.
     if (diff >= 0 && diff < 30_000 && !fired.has(fireId)) {
       fired.add(fireId);
       return { key, printed: t.printed };
@@ -80,13 +89,15 @@ export async function runWatch(cfg: MihrabConfig, opts: WatchOptions): Promise<v
   const fired = new Set<string>();
   const isTTY = Boolean(process.stdout.isTTY);
 
-  // Mark any prayers that already passed before watch started so we don't fire retroactively.
+  // Mark any triggers that already passed before watch started so we don't fire retroactively.
+  const beforeMinutes = Math.max(0, opts.beforeMinutes ?? 0);
+  const beforeMs = beforeMinutes * 60_000;
   const startNow = new Date();
   const initialInfo = computeNextPrayer(loc, cfg.asr, startNow);
   if (initialInfo.today.times) {
     for (const k of PRAYER_KEYS) {
-      if (initialInfo.today.times[k].instant.getTime() <= startNow.getTime()) {
-        fired.add(`${initialInfo.today.date}:${k}`);
+      if (initialInfo.today.times[k].instant.getTime() - beforeMs <= startNow.getTime()) {
+        fired.add(`${initialInfo.today.date}:${k}:${beforeMinutes}`);
       }
     }
   }
@@ -97,11 +108,18 @@ export async function runWatch(cfg: MihrabConfig, opts: WatchOptions): Promise<v
     const hijri = hijriDateFor(nextInfo.today.date, cfg.hijriOffset ?? 0);
     const night = opts.night ? computeNightThirds(loc, nextInfo.today, cfg.asr) : null;
 
-    const reached = findReachedPrayer(nextInfo.today, now.getTime(), fired);
+    const reached = findReachedPrayer(nextInfo.today, now.getTime(), fired, {
+      beforeMinutes,
+      prayers: opts.prayers,
+    });
     if (reached) {
       const label = PRAYER_LABELS[reached.key];
       if (opts.notify) {
-        triggerDesktopNotification(`Mihrab — ${label}`, `${label} time (${reached.printed}) in ${nextInfo.today.placeName}`);
+        const body =
+          beforeMinutes > 0
+            ? `${label} in ${beforeMinutes} min (${reached.printed}) in ${nextInfo.today.placeName}`
+            : `${label} time (${reached.printed}) in ${nextInfo.today.placeName}`;
+        triggerDesktopNotification(`Mihrab — ${label}`, body);
       }
       if (opts.onPrayer) {
         triggerPrayerHook(opts.onPrayer, {
@@ -110,6 +128,7 @@ export async function runWatch(cfg: MihrabConfig, opts: WatchOptions): Promise<v
           time: reached.printed,
           place: nextInfo.today.placeName,
           date: nextInfo.today.date,
+          beforeMinutes,
         });
       }
     }

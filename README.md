@@ -53,15 +53,17 @@ mihrab 2027-03-01
 # Next prayer one-liner
 mihrab next
 
-# Week or month timetable
+# Week, month, or full Ramadan timetable (Suhoor, Iftar, fasting duration)
 mihrab week
 mihrab month 2027-03
+mihrab ramadan 2027
 
 # Qibla bearing and distance to the Kaaba
 mihrab qibla
 
 # Live ticking countdown with desktop notifications or a custom shell hook
 mihrab watch --notify
+mihrab watch --notify --before 10 --prayers dhuhr,asr,maghrib
 mihrab watch --on-prayer 'notify-send "Prayer time" "$MIHRAB_PRAYER_LABEL ($MIHRAB_TIME)"'
 ```
 
@@ -86,11 +88,13 @@ set -g status-right '#(mihrab next --tmux) | %H:%M'
 ```sh
 mihrab next --format "{next} {time} ({in})"
 ```
-Supported tokens: `{next}`, `{next_key}`, `{time}`, `{in}`, `{in_hms}`, `{minutes}`, `{prev}`, `{prev_time}`, `{place}`, `{authority}`, `{date}`, `{hijri}`.
+Supported tokens: `{next}`, `{next_key}`, `{current}`, `{current_key}`, `{time}`, `{in}`, `{in_hms}`, `{minutes}`, `{prev}`, `{prev_time}`, `{place}`, `{authority}`, `{date}`, `{hijri}`.
 
 ### Export to Calendar (`.ics`) or CSV
 ```sh
-mihrab month 2027-03 --ics --alarm 10 > ramadan.ics
+# Block work calendar slots (20 min opaque events with a 10 min reminder)
+mihrab month 2027-03 --ics --alarm 10 --duration 20 --busy > march.ics
+mihrab ramadan 2027 --ics --prayers fajr,maghrib --alarm 15 > ramadan.ics
 mihrab month 2027-03 --csv > march.csv
 ```
 

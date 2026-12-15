@@ -6,7 +6,8 @@ import { runInit } from './commands/init.js';
 import { runNext } from './commands/next.js';
 import { runAuthorities, runPlaces } from './commands/places.js';
 import { runQibla } from './commands/qibla.js';
-import { runRange } from './commands/range.js';
+import { runRamadan } from './commands/ramadan.js';
+import { parsePrayersArg, runRange } from './commands/range.js';
 import { runSync } from './commands/sync.js';
 import { runToday } from './commands/today.js';
 import { runWatch } from './commands/watch.js';
@@ -38,9 +39,10 @@ Usage:
   mihrab [today | tomorrow | YYYY-MM-DD] [options]
   mihrab next [--format <tpl> | --waybar | --tmux | --polybar | --json | --plain]
   mihrab week [--json | --csv | --ics]
-  mihrab month [YYYY-MM] [--json | --csv | --ics [--alarm <min>]]
+  mihrab month [YYYY-MM] [--json | --csv | --ics [--alarm <min>] [--duration <min>] [--busy]]
+  mihrab ramadan [year] [--json | --csv | --ics [--alarm <min>] [--duration <min>] [--busy]]
   mihrab qibla [--json | --plain]
-  mihrab watch [--notify] [--on-prayer "<cmd>"]
+  mihrab watch [--notify] [--on-prayer "<cmd>"] [--before <min>] [--prayers <list>]
   mihrab init [--city <name> | --lat <deg> --lon <deg>]
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
@@ -65,10 +67,13 @@ Output & scripting options:
   --csv                CSV output (week / month)
   --ics                iCalendar (.ics) output (week / month)
   --alarm <minutes>    Reminder minutes before prayer in .ics
-  --prayers <list>     Comma-separated prayers for .ics (default: fajr,dhuhr,asr,maghrib,isha)
+  --duration <minutes> Event duration in .ics (default: 15)
+  --busy               Mark .ics events as opaque/busy (blocks work calendars)
+  --before <minutes>   Trigger watch hook/notification N minutes before prayer
+  --prayers <list>     Comma-separated prayers for .ics / watch (default: fajr,dhuhr,asr,maghrib,isha)
   --waybar             Waybar JSON payload (next)
   --tmux / --polybar   Compact single-line status format (next)
-  --format <tpl>       Custom template for next ({next}, {time}, {in}, {in_hms}, {prev}, {hijri})
+  --format <tpl>       Custom template for next ({next}, {current}, {time}, {in}, {in_hms}, {prev}, {hijri})
   --no-color           Disable ANSI colors (also honours NO_COLOR)
   --config <path>      Custom config file path
   -h, --help           Show this help
@@ -105,6 +110,9 @@ export async function main(argv: string[]): Promise<number> {
       csv: { type: 'boolean', default: false },
       ics: { type: 'boolean', default: false },
       alarm: { type: 'string' },
+      duration: { type: 'string' },
+      busy: { type: 'boolean', default: false },
+      before: { type: 'string' },
       prayers: { type: 'string' },
       night: { type: 'boolean', default: false },
       extra: { type: 'boolean', default: false },
@@ -208,6 +216,10 @@ export async function main(argv: string[]): Promise<number> {
     if (alarmMinutes !== undefined && (!Number.isFinite(alarmMinutes) || alarmMinutes < 0)) {
       throw new Error(`Invalid --alarm "${v.alarm}".`);
     }
+    const durationMinutes = v.duration !== undefined ? Number(v.duration) : undefined;
+    if (durationMinutes !== undefined && (!Number.isFinite(durationMinutes) || durationMinutes <= 0)) {
+      throw new Error(`Invalid --duration "${v.duration}".`);
+    }
     const out = await runRange(cfg, {
       kind: cmd,
       monthArg: cmd === 'month' ? arg1 : undefined,
@@ -215,6 +227,32 @@ export async function main(argv: string[]): Promise<number> {
       csv: Boolean(v.csv),
       ics: Boolean(v.ics),
       alarmMinutes,
+      durationMinutes,
+      busy: Boolean(v.busy),
+      prayersArg: v.prayers,
+      style,
+    });
+    process.stdout.write(`${out}\n`);
+    return 0;
+  }
+
+  if (cmd === 'ramadan') {
+    const alarmMinutes = v.alarm !== undefined ? Number(v.alarm) : undefined;
+    if (alarmMinutes !== undefined && (!Number.isFinite(alarmMinutes) || alarmMinutes < 0)) {
+      throw new Error(`Invalid --alarm "${v.alarm}".`);
+    }
+    const durationMinutes = v.duration !== undefined ? Number(v.duration) : undefined;
+    if (durationMinutes !== undefined && (!Number.isFinite(durationMinutes) || durationMinutes <= 0)) {
+      throw new Error(`Invalid --duration "${v.duration}".`);
+    }
+    const out = await runRamadan(cfg, {
+      yearArg: arg1,
+      json: Boolean(v.json),
+      csv: Boolean(v.csv),
+      ics: Boolean(v.ics),
+      alarmMinutes,
+      durationMinutes,
+      busy: Boolean(v.busy),
       prayersArg: v.prayers,
       style,
     });
@@ -233,9 +271,15 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'watch') {
+    const beforeMinutes = v.before !== undefined ? Number(v.before) : undefined;
+    if (beforeMinutes !== undefined && (!Number.isFinite(beforeMinutes) || beforeMinutes < 0)) {
+      throw new Error(`Invalid --before "${v.before}".`);
+    }
     await runWatch(cfg, {
       onPrayer: v['on-prayer'],
       notify: Boolean(v.notify),
+      beforeMinutes,
+      prayers: v.prayers ? parsePrayersArg(v.prayers) : undefined,
       night: Boolean(v.night),
       extra: Boolean(v.extra),
       style,

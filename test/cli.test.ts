@@ -40,9 +40,16 @@ describe('CLI end-to-end', () => {
       assert.ok(typeof wb.text === 'string' && wb.text.length > 0);
       assert.ok(['normal', 'soon', 'now'].includes(wb.class));
 
-      const ics = runCli(['month', '2026-12', '--ics', '--alarm', '5', '--config', cfgPath]);
+      const ics = runCli(['month', '2026-12', '--ics', '--alarm', '5', '--duration', '20', '--busy', '--config', cfgPath]);
       assert.ok(ics.includes('BEGIN:VCALENDAR'));
       assert.ok(ics.includes('TRIGGER:-PT5M'));
+      assert.ok(ics.includes('TRANSP:OPAQUE'));
+
+      const ramadan = JSON.parse(runCli(['ramadan', '1448', '--json', '--config', cfgPath]));
+      assert.equal(ramadan.hijriYear, 1448);
+      assert.ok(ramadan.daysCount === 29 || ramadan.daysCount === 30);
+      assert.equal(ramadan.days.length, ramadan.daysCount);
+      assert.ok(ramadan.days[0].fastDuration);
 
       const qibla = JSON.parse(runCli(['qibla', '--json', '--config', cfgPath]));
       assert.equal(qibla.compass, 'SSE');

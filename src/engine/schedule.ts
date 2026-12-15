@@ -57,6 +57,8 @@ export interface NextPrayerInfo {
   minutesUntil: number;
   prev: PrayerKey | null;
   prevTime: ResolvedTime | null;
+  /** Currently active fard prayer window, or null between Sunrise and Dhuhr. */
+  current: PrayerKey | null;
   today: ResolvedDay;
 }
 
@@ -272,6 +274,12 @@ export function computeNightThirds(
   };
 }
 
+function activePrayerFromPrev(prev: PrayerKey | null): PrayerKey | null {
+  if (prev === 'sunrise') return null;
+  if (prev === null) return 'isha';
+  return prev;
+}
+
 export function computeNextPrayer(
   loc: ResolvedLocation,
   asr?: AsrChoice,
@@ -299,6 +307,7 @@ export function computeNextPrayer(
         minutesUntil: Math.ceil(msUntil / 60000),
         prev,
         prevTime,
+        current: activePrayerFromPrev(prev),
         today,
       };
     }
@@ -322,6 +331,7 @@ export function computeNextPrayer(
     minutesUntil: Math.ceil(msUntil / 60000),
     prev: 'isha',
     prevTime: today.times.isha,
+    current: 'isha',
     today,
   };
 }

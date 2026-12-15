@@ -14,12 +14,14 @@ export interface RangeOptions {
   csv: boolean;
   ics: boolean;
   alarmMinutes?: number;
+  durationMinutes?: number;
+  busy?: boolean;
   prayersArg?: string;
   style: Style;
   now?: Date;
 }
 
-function parsePrayersArg(raw?: string): readonly PrayerKey[] {
+export function parsePrayersArg(raw?: string): readonly PrayerKey[] {
   if (!raw) return DEFAULT_ICS_PRAYERS;
   const parts = raw
     .split(',')
@@ -71,6 +73,8 @@ export async function runRange(cfg: MihrabConfig, opts: RangeOptions): Promise<s
       days,
       prayers: parsePrayersArg(opts.prayersArg),
       alarmMinutes: opts.alarmMinutes,
+      durationMinutes: opts.durationMinutes,
+      busy: opts.busy,
       now,
     }).trimEnd();
   }

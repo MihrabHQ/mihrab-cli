@@ -32,6 +32,9 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
   `homeassistant-addon/config.yaml`; `test/release.test.ts` holds them equal.
 - `src/data/hijri.ts` is generated: `npm run build`, then
   `node scripts/update-hijri.mjs <hijri.json> <monthStarts.json>`.
+- `src/data/recitations.ts` is generated too:
+  `node scripts/update-recitations.mjs <the Mihrab repository>`. It reads the
+  source's files, and says when one has been replaced since the app measured it.
 - An authority new to `mihrab-methods` is added to `LOADERS` in
   `src/engine/loader.ts` by name (the standalone programs carry only what is
   imported by name) and to the count in the README.

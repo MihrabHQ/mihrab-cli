@@ -35,6 +35,7 @@ import { startMqttBridge } from './mqtt.js';
 import { runCaldavSync, sendNextcloudTalkMessage } from './nextcloud.js';
 import { parsePrayersArg } from './range.js';
 import { handleSubsonicRequest, type SubsonicOptions } from './subsonic.js';
+import { quranCatalog } from '../quran/catalog.js';
 import { runPlaces } from './places.js';
 import { runSync } from './sync.js';
 import { alreadyReached, findReachedPrayer, reachedMessage } from './watch.js';
@@ -188,6 +189,12 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           style: createStyle(false),
         });
         send(res, 200, 'application/json; charset=utf-8', body, corsHeaders);
+        return;
+      }
+
+      // The recitations and their exact lengths, for a program that serves them itself (the Nextcloud app).
+      if (pathname === '/api/quran') {
+        send(res, 200, 'application/json; charset=utf-8', JSON.stringify(quranCatalog()), corsHeaders);
         return;
       }
 

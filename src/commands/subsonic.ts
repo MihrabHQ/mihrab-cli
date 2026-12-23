@@ -130,46 +130,65 @@ function page<T>(list: readonly T[], params: URLSearchParams, name: string): T[]
   return list.slice(offset, offset + Math.min(500, whole(`${name}Count`, 20)));
 }
 
-function artistObj(r: ReciterEntry) {
+/** A reciter, with every recitation of theirs here: al-Husary's Warsh and Qalun are two albums of one man. */
+interface Artist {
+  id: string;
+  name: string;
+  recitations: ReciterEntry[];
+}
+
+const ARTISTS: readonly Artist[] = [...new Set(RECITERS.map(r => r.reciterId))].map(id => {
+  const recitations = RECITERS.filter(r => r.reciterId === id);
+  return { id, name: recitations[0]!.name, recitations };
+});
+
+const artistById = (id: string): Artist | undefined => ARTISTS.find(a => `artist-${a.id}` === id || a.id === id);
+
+function artistObj(a: Artist) {
   return {
-    id: `artist-${r.id}`,
-    name: r.name,
-    albumCount: 1,
-    coverArt: `cover-${r.id}`,
+    id: `artist-${a.id}`,
+    name: a.name,
+    albumCount: a.recitations.length,
+    coverArt: `cover-${a.recitations[0]!.id}`,
   };
 }
+
+const albumName = (r: ReciterEntry): string => `Quran (${r.riwayahFull})`;
 
 function albumObj(r: ReciterEntry) {
   return {
     id: `album-${r.id}`,
-    name: `Al-Quran Al-Kareem (${r.riwayah})`,
+    name: albumName(r),
     artist: r.name,
-    artistId: `artist-${r.id}`,
+    artistId: `artist-${r.reciterId}`,
     coverArt: `cover-${r.id}`,
     songCount: 114,
-    duration: 0,
+    duration: Math.round(r.seconds.reduce((a, b) => a + b, 0)),
     created: CREATED,
     genre: 'Quran',
   };
 }
 
 function songObj(r: ReciterEntry, surah: number) {
-  const num = String(surah).padStart(3, '0');
-  const surahName = SURAH_NAMES[surah - 1] ?? `Surah ${surah}`;
+  const seconds = r.seconds[surah - 1]!;
+  const size = r.bytes[surah - 1]!;
   return {
-    id: `song-${r.id}-${num}`,
+    id: `song-${r.id}-${String(surah).padStart(3, '0')}`,
     parent: `album-${r.id}`,
     isDir: false,
-    title: `${num} ${surahName}`,
-    album: `Al-Quran Al-Kareem (${r.riwayah})`,
+    title: SURAH_NAMES[surah - 1]!,
+    album: albumName(r),
     artist: r.name,
     track: surah,
     genre: 'Quran',
     coverArt: `cover-${r.id}`,
+    size,
     contentType: 'audio/mpeg',
     suffix: 'mp3',
+    duration: Math.round(seconds),
+    bitRate: Math.round(((size - r.starts[surah - 1]!) * 8) / seconds / 1000),
     albumId: `album-${r.id}`,
-    artistId: `artist-${r.id}`,
+    artistId: `artist-${r.reciterId}`,
     type: 'music',
   };
 }
@@ -339,10 +358,10 @@ export async function handleSubsonicRequest(
 
   if (endpoint === 'getArtists' || endpoint === 'getIndexes') {
     const grouped = new Map<string, ReturnType<typeof artistObj>[]>();
-    for (const r of RECITERS) {
-      const letter = r.name.charAt(0).toUpperCase();
+    for (const a of ARTISTS) {
+      const letter = a.name.charAt(0).toUpperCase();
       const arr = grouped.get(letter) ?? [];
-      arr.push(artistObj(r));
+      arr.push(artistObj(a));
       grouped.set(letter, arr);
     }
     const index = Array.from(grouped.entries())
@@ -364,12 +383,32 @@ export async function handleSubsonicRequest(
         directory: {
           id: '1',
           name: 'Quran',
-          child: RECITERS.map(r => ({ id: `artist-${r.id}`, parent: '1', isDir: true, title: r.name, artist: r.name, coverArt: `cover-${r.id}` })),
+          child: RECITERS.map(r => ({
+            id: `album-${r.id}`,
+            parent: '1',
+            isDir: true,
+            title: `${r.name}: ${albumName(r)}`,
+            artist: r.name,
+            album: albumName(r),
+            coverArt: `cover-${r.id}`,
+          })),
         },
       });
       return true;
     }
-    const r = reciterById(id.replace(/^(artist|album)-/, ''));
+    const person = artistById(id);
+    if (person) {
+      reply({
+        directory: {
+          id,
+          parent: '1',
+          name: person.name,
+          child: person.recitations.map(x => ({ ...albumObj(x), parent: id, isDir: true, title: albumName(x) })),
+        },
+      });
+      return true;
+    }
+    const r = reciterById(id.replace(/^album-/, ''));
     if (!r) {
       reply({ error: { code: 70, message: 'Directory not found.' } }, 'failed');
       return true;
@@ -381,13 +420,12 @@ export async function handleSubsonicRequest(
   }
 
   if (endpoint === 'getArtist') {
-    const id = (params.get('id') ?? '').replace(/^artist-/, '');
-    const r = reciterById(id);
-    if (!r) {
+    const person = artistById(params.get('id') ?? '');
+    if (!person) {
       reply({ error: { code: 70, message: 'Artist not found.' } }, 'failed');
       return true;
     }
-    reply({ artist: { ...artistObj(r), album: [albumObj(r)] } });
+    reply({ artist: { ...artistObj(person), album: person.recitations.map(albumObj) } });
     return true;
   }
 
@@ -438,7 +476,7 @@ export async function handleSubsonicRequest(
     const key = endpoint === 'search3' ? 'searchResult3' : 'searchResult2';
     reply({
         [key]: {
-          artist: page(matchingReciters, params, 'artist').map(artistObj),
+          artist: page(ARTISTS.filter(a => a.recitations.some(x => matchingReciters.includes(x))), params, 'artist').map(artistObj),
           album: page(matchingReciters, params, 'album').map(albumObj),
           song: page(songs, params, 'song').map(x => songObj(x.r, x.num)),
         },

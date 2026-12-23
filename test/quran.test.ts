@@ -11,6 +11,7 @@ import {
   runQuranStatus,
 } from '../src/commands/quran.js';
 import { createStyle } from '../src/format/ansi.js';
+import { quranCatalog } from '../src/quran/catalog.js';
 
 describe('mihrab quran download manager', () => {
   it('parses surah lists and ranges accurately', () => {
@@ -82,6 +83,23 @@ describe('mihrab quran download manager', () => {
       assert.equal(statusAfter.totalFiles, 0);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the catalogue of recitations', () => {
+  it('has 114 whole surahs of each, with lengths and sizes that agree', () => {
+    const { surahs, recitations } = quranCatalog();
+    assert.equal(surahs.length, 114);
+    assert.equal(surahs.reduce((n, s) => n + s.ayahs, 0), 6236);
+    assert.ok(recitations.length >= 14);
+    for (const r of recitations) {
+      for (const list of [r.seconds, r.bytes, r.starts, r.notices]) assert.equal(list.length, 114, r.id);
+      r.seconds.forEach((seconds, i) => {
+        const kbps = ((r.bytes[i]! - r.starts[i]!) * 8) / seconds / 1000;
+        const nearest = [64, 96, 128, 160, 192, 256, 320].find(k => Math.abs(kbps - k) / k < 0.02);
+        assert.ok(nearest, `${r.id} ${i + 1}: ${kbps.toFixed(1)} kbit/s`);
+      });
     }
   });
 });

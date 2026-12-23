@@ -154,6 +154,12 @@ describe('homelab HTTP server (mihrab serve)', () => {
     assert.equal((await fetch(`${baseUrl}/api/places?q=x&authority=nobody`)).status, 400);
   });
 
+  it('gives the catalogue of recitations', async () => {
+    const { surahs, recitations } = await getJson('/api/quran');
+    assert.equal(surahs[17].name, 'Al-Kahf');
+    assert.match(recitations[0].url, /^https:.*\{surah\}\.mp3$/);
+  });
+
   it('returns 404 for unknown paths, 400 for invalid dates, and honours reverse-proxy headers & HEAD', async () => {
     const notFound = await fetch(`${baseUrl}/nope`);
     assert.equal(notFound.status, 404);

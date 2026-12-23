@@ -34,6 +34,7 @@ import {
 import { createStyle, shouldUseColor } from './format/ansi.js';
 import { OPTIONS, joinNegativeValues } from './options.js';
 import { VERSION } from './version.js';
+import { quranCatalog } from './quran/catalog.js';
 
 export function helpText(): string {
   return `mihrab — offline-first Islamic prayer times CLI (powered by mihrab-methods)
@@ -48,7 +49,7 @@ Usage:
   mihrab watch [--notify] [--on-prayer "<cmd>"] [--before <min>] [--prayers <list>]
   mihrab serve [--host <addr>] [--port <port>] [--title <name>] [--base-url <url>] [--cors] [--webhook <url>] [--mqtt <url>] [--talk-url <url> --talk-secret <secret>] [--auto-sync]
   mihrab caldav-sync --caldav-url <url> --caldav-user <user> --caldav-pass <pass> [--days <n>] [--alarm <min>] [--duration <min>] [--busy]
-  mihrab quran <reciters | status | download <id> [--surahs 1-10] | remove <id | --all>>
+  mihrab quran <reciters | catalog | status | download <id> [--surahs 1-10] | remove <id | --all>>
   mihrab init [--city <name> | --lat <deg> --lon <deg>]
   mihrab config [--json]
   mihrab places [query] [--authority <id>]
@@ -177,6 +178,10 @@ export async function main(argv: string[]): Promise<number> {
       process.stdout.write(`${runQuranReciters({ quranDir: v['quran-dir'], json: Boolean(v.json), style })}\n`);
       return 0;
     }
+    if (sub === 'catalog') {
+      process.stdout.write(`${JSON.stringify(quranCatalog())}\n`);
+      return 0;
+    }
     if (sub === 'status') {
       process.stdout.write(`${runQuranStatus({ quranDir: v['quran-dir'], json: Boolean(v.json), style })}\n`);
       return 0;
@@ -205,7 +210,7 @@ export async function main(argv: string[]): Promise<number> {
       process.stdout.write(`${out}\n`);
       return 0;
     }
-    throw new Error(`Unknown quran subcommand "${sub}". Expected: reciters, status, download, remove.`);
+    throw new Error(`Unknown quran subcommand "${sub}". Expected: reciters, catalog, status, download, remove.`);
   }
   if (cmd === 'authorities') {
     const out = await runAuthorities({ json: Boolean(v.json), style });

@@ -157,11 +157,12 @@ docker compose up -d
 | `GET /api/ha` | JSON (flat ISO timestamps) | Home Assistant `device_class: timestamp` sensors + `is_ramadan` / `is_friday` / `in_last_third` |
 | `GET /api/week`, `/api/month`, `/api/ramadan` | JSON / CSV | Dashboards, spreadsheets (`?format=csv`) |
 | `GET /api/places?q=` | JSON | The listed places by name (`&country=GB`, `&limit=30`) |
+| `GET /api/quran` | JSON | The recitations: reciters, readings, and each surah's exact length and size |
 | `GET /api/qibla` | JSON | Bearing, compass, distance |
 | `GET /calendar.ics` | iCalendar | Live calendar subscription (`?days=30&alarm=10&duration=20&busy=1`) |
 | `GET /feed.xml` | RSS 2.0 | FreshRSS, Nextcloud News, Glance RSS widget (`?days=7`) |
 | `GET /metrics` | Prometheus | Grafana / Prometheus monitoring |
-| `GET /rest/*` *(opt-in `--subsonic`)* | OpenSubsonic / Subsonic | Quran tilawah (13 verified reciters, 114 surahs) for Symfonium, Tempo, Amperfy, Feishin, HA Music Assistant |
+| `GET /rest/*` *(opt-in `--subsonic`)* | OpenSubsonic / Subsonic | Quran tilawah (14 verified recitations, 114 surahs) for Symfonium, Tempo, Amperfy, Feishin, HA Music Assistant |
 
 Every endpoint defaults to your configured location and accepts query overrides (`?city=`, `?country=`, `?lat=&lon=`, `?authority=`, `?method=`, `?asr=`, `?clock=12h|24h`). Pass `--cors` (or `MIHRAB_CORS=1`) if browser dashboards on another origin fetch the API directly.
 

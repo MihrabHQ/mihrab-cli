@@ -80,11 +80,11 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
 
     const album = (await (await fetch(`${baseUrl}/rest/getAlbum?${authQ}&id=album-balilah&f=json`)).json()) as Record<string, any>;
     assert.equal(album['subsonic-response'].album.song.length, 114);
-    assert.equal(album['subsonic-response'].album.song[0].title, '001 Al-Fatihah');
-    assert.equal(album['subsonic-response'].album.song[113].title, '114 An-Nas');
+    assert.equal(album['subsonic-response'].album.song[0].title, 'Al-Fatihah');
+    assert.equal(album['subsonic-response'].album.song[113].title, 'An-Nas');
 
     const search = (await (await fetch(`${baseUrl}/rest/search3?${authQ}&query=Kahf&f=json`)).json()) as Record<string, any>;
-    assert.ok(search['subsonic-response'].searchResult3.song.some((s: any) => s.title === '018 Al-Kahf'));
+    assert.ok(search['subsonic-response'].searchResult3.song.some((s: any) => s.title === 'Al-Kahf' && s.track === 18));
 
     const coverRes = await fetch(`${baseUrl}/rest/getCoverArt?${authQ}&id=cover-balilah`);
     assert.equal(coverRes.status, 200);
@@ -145,6 +145,20 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
     assert.equal((await ask('getSomethingElse')).status, 'failed');
   });
 
+  it('has one artist with two albums where a reciter has two readings, and exact lengths', async () => {
+    const artists = (await ask('getArtists')).artists.index.flatMap((i: any) => i.artist);
+    const husary = artists.filter((a: any) => /Husary/.test(a.name));
+    assert.equal(husary.length, 1);
+    assert.equal(husary[0].albumCount, 2);
+    const { artist } = await ask(`getArtist?id=${husary[0].id}`);
+    assert.deepEqual(artist.album.map((a: any) => a.name), ['Quran (Qalun an Nafi)', 'Quran (Warsh an Nafi)']);
+    const { song } = await ask('getSong?id=song-balilah-001');
+    assert.deepEqual([song.track, song.duration, song.size, song.bitRate], [1, 40, 1315689, 256]);
+    const folders = (await ask('getMusicDirectory?id=1')).directory.child;
+    assert.equal(folders.length, 14);
+    assert.equal((await ask(`getMusicDirectory?id=${folders[0].id}`)).directory.child.length, 114);
+  });
+
   it('gives the whole library a page at a time to an empty search', async () => {
     const seen = new Set<string>();
     for (let offset = 0; ; offset += 500) {
@@ -153,7 +167,7 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
       for (const s of r.song) seen.add(s.id);
       if (r.song.length < 500) break;
     }
-    assert.equal(seen.size, 13 * 114);
+    assert.equal(seen.size, 14 * 114);
   });
 
   it('passes on a seek into a surah it has not kept, and does not keep the part', async () => {

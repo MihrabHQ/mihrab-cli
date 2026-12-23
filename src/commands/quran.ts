@@ -60,7 +60,7 @@ export function scanReciterCache(quranDir: string): ReciterCacheStats[] {
     } catch {
       // Directory does not exist yet.
     }
-    return { id: r.id, name: r.name, riwayah: r.riwayah, cachedSurahs, bytes };
+    return { id: r.id, name: r.style ? `${r.name} (${r.style})` : r.name, riwayah: r.riwayah, cachedSurahs, bytes };
   });
 }
 
@@ -82,7 +82,7 @@ export function runQuranReciters(opts: {
   if (opts.json) {
     return JSON.stringify(stats, null, 2);
   }
-  const header = `${'ID'.padEnd(18)} ${'Riwayah'.padEnd(9)} ${'Cached'.padStart(7)}  Name`;
+  const header = `${'ID'.padEnd(19)} ${'Riwayah'.padEnd(9)} ${'Cached'.padStart(7)}  Name`;
   const lines = [
     opts.style.bold(header),
     opts.style.dim('─'.repeat(header.length + 28)),
@@ -90,7 +90,7 @@ export function runQuranReciters(opts: {
   for (const s of stats) {
     const cached = `${s.cachedSurahs}/114`.padStart(7);
     lines.push(
-      `${opts.style.bold(s.id.padEnd(18))} ${s.riwayah.padEnd(9)} ${s.cachedSurahs > 0 ? opts.style.green(cached) : opts.style.dim(cached)}  ${s.name}`,
+      `${opts.style.bold(s.id.padEnd(19))} ${s.riwayah.padEnd(9)} ${s.cachedSurahs > 0 ? opts.style.green(cached) : opts.style.dim(cached)}  ${s.name}`,
     );
   }
   return lines.join('\n');
@@ -120,7 +120,7 @@ export function runQuranStatus(opts: {
     '',
     ...stats.map(
       s =>
-        `  ${opts.style.bold(s.id.padEnd(18))} ${`${s.cachedSurahs}/114`.padStart(7)}  ${formatBytes(s.bytes).padStart(9)}  ${opts.style.dim(s.name)}`,
+        `  ${opts.style.bold(s.id.padEnd(19))} ${`${s.cachedSurahs}/114`.padStart(7)}  ${formatBytes(s.bytes).padStart(9)}  ${opts.style.dim(s.name)}`,
     ),
     '',
     `Total: ${opts.style.bold(`${totalFiles} files`)} (${opts.style.bold(formatBytes(totalBytes))})`,

@@ -1,5 +1,8 @@
 import { NOTICES, RECITATION_TABLE, SURAH_TABLE } from '../data/recitations.js';
 
+/** How it is recited, where that is not the ordinary murattal. */
+const STYLES = { Mujawwad: 'مجود', Muallim: 'المعلم' } as const;
+
 /** The reading a recitation is of, as an album says it. */
 const RIWAYAT = {
   hafs: { name: 'Hafs', full: 'Hafs an Asim', arabic: 'حفص عن عاصم' },
@@ -18,6 +21,8 @@ export interface ReciterEntry {
   riwayah: string;
   riwayahFull: string;
   riwayahArabic: string;
+  /** 'Mujawwad', 'Muallim' or ''. */
+  style: string;
   server: string;
   /** Of each surah's file, by surah number less one. */
   seconds: readonly number[];
@@ -29,7 +34,11 @@ export interface ReciterEntry {
 }
 
 const MQ = 'https://cdn.mp3quran.net/audio/';
-export const RECITATION_SOURCE = { name: 'mp3quran.net', url: 'https://mp3quran.net' };
+const EVERYAYAH = 'https://everyayah.com/data/';
+const SOURCES = {
+  surah: { name: 'mp3quran.net', url: 'https://mp3quran.net' },
+  ayah: { name: 'EveryAyah.com', url: 'https://everyayah.com' },
+} as const;
 
 function uints(b64: string, bytes: number): number[] {
   const b = Buffer.from(b64, 'base64');
@@ -39,10 +48,10 @@ function uints(b64: string, bytes: number): number[] {
 const slug = (name: string): string => name.toLowerCase().replace(/[^a-z]+/g, '-');
 
 /**
- * Whole-surah MP3 reciters verified in Mihrab's reciter catalogue (114 complete
- * surahs each, served as 001.mp3..114.mp3).
+ * The recitations played and downloaded here: those of Mihrab's reciters with
+ * a file for each of the 114 surahs.
  */
-export const RECITERS: readonly ReciterEntry[] = RECITATION_TABLE.map(r => ({
+export const RECITERS: readonly ReciterEntry[] = RECITATION_TABLE.filter(r => r.files === 'surah' && r.missing.length === 0).map(r => ({
   id: r.id,
   reciterId: slug(r.name),
   name: r.name,
@@ -50,6 +59,7 @@ export const RECITERS: readonly ReciterEntry[] = RECITATION_TABLE.map(r => ({
   riwayah: RIWAYAT[r.riwayah].name,
   riwayahFull: RIWAYAT[r.riwayah].full,
   riwayahArabic: RIWAYAT[r.riwayah].arabic,
+  style: r.style,
   server: `${MQ}${r.folder}`,
   seconds: uints(r.lengths, 3).map(n => n / 100),
   bytes: uints(r.sizes, 4),
@@ -67,21 +77,31 @@ export function surahUrl(reciter: ReciterEntry, surahNumber: number): string {
   return `${reciter.server}${String(surahNumber).padStart(3, '0')}.mp3`;
 }
 
-/** The whole catalogue as JSON, for a program that plays or serves the recitations itself. */
+/**
+ * Every recitation the Mihrab app offers, as JSON, for a program that
+ * downloads them and plays or serves them itself.
+ *
+ * `url` has `{surah}`, the number in three digits. With `files: 'surah'` it is
+ * the surah's MP3. With `files: 'ayah'` it is a ZIP: `SSS000.mp3` where there
+ * is one is the opening, and then a file per ayah, to be joined in that order;
+ * how long they are is then not known beforehand, and `seconds` is null.
+ * `missing` are surahs the recording does not have whole.
+ */
 export function quranCatalog() {
   return {
-    source: RECITATION_SOURCE,
     surahs: SURAH_TABLE.map(([name, arabicName, ayahs], i) => ({ number: i + 1, name, arabicName, ayahs })),
-    recitations: RECITERS.map(r => ({
+    recitations: RECITATION_TABLE.map(r => ({
       id: r.id,
-      reciter: { id: r.reciterId, name: r.name, arabicName: r.arabicName },
-      riwayah: { name: r.riwayah, fullName: r.riwayahFull, arabicName: r.riwayahArabic },
-      /** `{surah}` is the number in three digits. */
-      url: `${r.server}{surah}.mp3`,
-      seconds: r.seconds,
-      bytes: r.bytes,
-      starts: r.starts,
-      notices: r.notices,
+      reciter: { id: slug(r.name), name: r.name, arabicName: r.arabicName },
+      riwayah: { name: RIWAYAT[r.riwayah].name, fullName: RIWAYAT[r.riwayah].full, arabicName: RIWAYAT[r.riwayah].arabic },
+      style: r.style === '' ? null : { name: r.style, arabicName: STYLES[r.style] },
+      source: SOURCES[r.files],
+      files: r.files,
+      url: r.files === 'surah' ? `${MQ}${r.folder}{surah}.mp3` : `${EVERYAYAH}${r.folder}/zips/{surah}.zip`,
+      missing: r.missing,
+      seconds: r.files === 'surah' ? uints(r.lengths, 3).map(n => n / 100) : null,
+      bytes: uints(r.sizes, 4),
+      notices: [...r.notices].map(n => NOTICES[Number(n)] ?? ''),
     })),
   };
 }

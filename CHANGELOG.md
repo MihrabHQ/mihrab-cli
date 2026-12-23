@@ -23,7 +23,7 @@ All notable changes to `mihrab-cli` are recorded here.
   - Hijri dates in the prayer source's own calendar where it has one (`--hijri`, `hijriOffset`), naming the calendar and any month that is only predicted.
   - Standalone programs for Linux (glibc, and musl for Alpine), macOS and Windows.
   - `today --json` and `/api/today` give the last prayer (`previous`) and the coming day in order (`upcoming`), with sunrise, Islamic midnight and the last third of the night told from the prayers.
-  - `mihrab quran catalog` and `GET /api/quran`: every recitation with its reciter, reading, and each surah's exact length, size and start.
-  - Subsonic: lengths, sizes and bit rates; a reciter with two readings is one artist with two albums; surahs by name, numbered as tracks. Wadee' Al-Yamani is the fourteenth recitation.
+  - `mihrab quran catalog` and `GET /api/quran`: every recitation the Mihrab app offers, all 59, with its reciter, reading and style, where its files are, and their lengths and sizes. Two of them are only to be had ayah by ayah, and one lacks a surah; both are said.
+  - Subsonic: lengths, sizes and bit rates; a reciter with two readings is one artist with two albums; surahs by name, numbered as tracks. 56 recitations, those with a file for each of the 114 surahs.
   - `GET /api/places` on `mihrab serve`: the listed places by name.
   - Home Assistant keeps the same sensors when the place is changed.

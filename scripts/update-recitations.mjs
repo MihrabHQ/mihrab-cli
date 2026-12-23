@@ -1,12 +1,21 @@
 /**
- * Writes src/data/recitations.ts: the surahs and the whole-surah recitations,
- * with each file's exact length, size and where its sound begins.
+ * Writes src/data/recitations.ts: the surahs, and every recitation the Mihrab
+ * app offers, with where its files are and how long and large they are.
  *
  *   node scripts/update-recitations.mjs <path to the Mihrab app's repository>
  *
- * Names, lengths and sizes are the app's own (src/quran). Where the sound
- * begins (past the file's own tag) and its copyright notice are read from the
- * first bytes of each file at the source, 114 a recitation.
+ * WHICH THERE ARE is the app's list (src/quran/audio/reciters.ts), all of it
+ * and in its order. A reciter added there has to be placed here (WHOLE, or
+ * JOINED), and the script stops until that is done.
+ *
+ * THE FILES: a player plays surahs. Fifteen of the app's recitations are a
+ * file per surah already. The others the app plays ayah by ayah, from
+ * EveryAyah; of those, all but two are at mp3quran.net too as whole surahs, by
+ * the same reciter in the same reading and style, and are taken from there.
+ * The two have no such recording, and are joined by whoever downloads them.
+ *
+ * Before a recording was put in WHOLE its files were listened to by a speech
+ * model, and each ends with the last words of its own surah.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +24,55 @@ const app = process.argv[2];
 if (!app) throw new Error('Usage: node scripts/update-recitations.mjs <path to the Mihrab repository>');
 const read = file => fs.readFileSync(path.join(app, file), 'utf8');
 
+/** The app's voices of a file per ayah, as whole surahs at mp3quran.net. */
+const WHOLE = {
+  'warsh-dosari': 'ibrahim-dosari/r1/',
+  'warsh-jazaery': 'yassen-jazairi/r1/',
+  husary: 'mahmoud-husary/r1/',
+  alafasy: 'mishary-alafasy/r1/',
+  abdulbasit: 'abdulbasit-abdulsamad/r3/',
+  minshawi: 'muhammad-minshawi/r1/',
+  shuraym: 'saud-shuraim/r1/',
+  sudais: 'abdulrahman-sudais/r1/',
+  shatri: 'abubakr-shatri/r1/',
+  rifai: 'hani-rifai/r1/',
+  tablawi: 'muhammad-tablawi/r1/',
+  maher: 'maher-muaiqly/r1/',
+  ghamdi: 'saad-ghamdi/r1/',
+  ajmi: 'ahmad-ajmi/r1/',
+  ayyub: 'muhammad-ayyub/r1/',
+  jibreel: 'muhammad-jibreel/r1/',
+  dosari: 'yasser-dosari/r1/',
+  hudhaify: 'ali-hudhaifi/r1/',
+  qatami: 'nasser-qatami/r1/',
+  basfar: 'abdullah-basfar/r1/',
+  abbad: 'fares-abbad/r1/',
+  budair: 'salah-budair/r1/',
+  juhany: 'abdullah-juhani/r1/',
+  'abdulbasit-mujawwad': 'abdulbasit-abdulsamad/r1/',
+  'minshawi-mujawwad': 'muhammad-minshawi/r2/',
+  'husary-mujawwad': 'mahmoud-husary/r2/',
+  'husary-muallim': 'mahmoud-husary/r6/',
+  jaber: 'ali-jaber/r1/',
+  sowaid: 'ayman-rushdi-swaid/r1/',
+  akhdar: 'ibrahim-akhdar/r1/',
+  qahtani: 'khalid-qahtani/r1/',
+  qasim: 'abdulmohsen-qasim/r1/',
+  bukhatir: 'salah-bukhatir/r1/',
+  salamah: 'yasser-salama/r1/',
+  banna: 'mahmoud-banna/r1/',
+  matrood: 'abdullah-matrood/r1/',
+  yassin: 'sahl-yassin/r1/',
+  neana: 'ahmad-naina/r1/',
+  abdulkareem: 'muhammad-abdulkareem/r1/',
+  'nabil-rifai': 'nabil-rifai/r1/',
+  alaqimy: 'akram-alaqmi/r1/',
+  suesy: 'ali-souissi/r1/',
+};
+/** At EveryAyah only: a ZIP per surah, with a file per ayah and one for its opening. Each is of one sample rate throughout. */
+const JOINED = ['alili', 'mansoori'];
+const STYLES = { مجود: 'Mujawwad', المعلم: 'Muallim' };
+
 const surahs = [...read('src/quran/quran.ts').matchAll(/\{ number: (\d+), romanized: (['"])(.+?)\2, arabic: '(.+?)', english: .+?, ayahCount: (\d+)/g)].map(
   m => [m[3], m[4], Number(m[5])],
 );
@@ -22,19 +80,25 @@ if (surahs.length !== 114) throw new Error(`${surahs.length} surahs`);
 
 const RIWAYAT = { undefined: 'hafs', warsh: 'warsh', qalun: 'qalun', shubah: 'shubah' };
 const source = read('src/quran/audio/reciters.ts');
-const recitations = [...source.matchAll(/\{\s+id: '([\w-]+)',\s+name: (['"])(.+?)\2,\s+arabicName: '(.+?)',([^}]*?)surahFiles: \{ server: `\$\{MQ\}([\w/-]+)`/g)]
-  .map(m => ({
-    id: m[1],
-    // "Mahmoud Khalil Al-Husary (Warsh)": the reading is the album's, and the reciter is one person.
-    name: m[3].replace(/ \([^)]+\)$/, ''),
-    arabicName: m[4],
-    riwayah: RIWAYAT[/riwayah: '(\w+)'/.exec(m[5])?.[1]],
-    folder: m[6],
-    table: JSON.parse(read(`src/quran/data/surahRecitations/${m[1]}.json`)),
-  }))
-  // A recitation with a surah missing is not one to hand out as whole.
-  .filter(r => !r.table.x?.length)
-  .sort((a, b) => a.name.localeCompare(b.name) || a.riwayah.localeCompare(b.riwayah));
+const people = new Map();
+const recitations = [...source.matchAll(/\{\s+id: '([\w-]+)',\s+name: (['"])(.+?)\2,\s+arabicName: '(.+?)',\s+folder: '([^']+)',([\s\S]*?)\n {2}\},/g)]
+  .map(m => {
+    const [, id, , shown, shownArabic, folder, rest] = m;
+    const [arabicName, styleArabic] = shownArabic.split(' — ');
+    // "Mahmoud Khalil Al-Husary (Warsh)": the reading and the style are the album's, and the reciter is one person.
+    const name = shown.replace(/ \([^)]+\)$/, '');
+    if (styleArabic && !STYLES[styleArabic]) throw new Error(`${id}: the style "${styleArabic}" is not known here`);
+    const own = /surahFiles: \{ server: `\$\{MQ\}([\w/-]+)`/.exec(rest)?.[1];
+    const table = own ? JSON.parse(read(`src/quran/data/surahRecitations/${id}.json`)) : undefined;
+    if (!own && !WHOLE[id] && !JOINED.includes(id)) throw new Error(`${id} is new in the app: say in this script where its surahs are`);
+    return { id, name, shown, arabicName, style: styleArabic ? STYLES[styleArabic] : '', riwayah: RIWAYAT[/riwayah: '(\w+)'/.exec(rest)?.[1]], folder: own ?? WHOLE[id] ?? folder, joined: JOINED.includes(id), table };
+  });
+const inApp = (source.match(/^ {4}arabicName: '/gm) ?? []).length;
+if (recitations.length !== inApp) throw new Error(`${recitations.length} read of the app's ${inApp}`);
+for (const r of recitations) if (!people.has(r.name)) people.set(r.name, r.arabicName);
+for (const r of recitations) r.arabicName = people.get(r.name); // one person, one spelling
+const key = r => r.shown.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+recitations.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)); // as the app's picker has them
 
 /** How long the sound is, by its first frame: the count of frames where it has one (Xing), else its constant bit rate. */
 function secondsOf(b, bytes) {
@@ -46,33 +110,47 @@ function secondsOf(b, bytes) {
   return (bytes * 8) / (kbps * 1000);
 }
 
-async function head(url) {
+async function part(url, from, length) {
   for (let tries = 0; ; tries++) {
     try {
-      const res = await fetch(url, { headers: { Range: 'bytes=0-131071' }, signal: AbortSignal.timeout(30_000) });
+      const res = await fetch(url, { headers: { Range: `bytes=${from}-${from + length - 1}` }, signal: AbortSignal.timeout(30_000) });
       const total = Number(/\/(\d+)$/.exec(res.headers.get('content-range') ?? '')?.[1]);
       const b = Buffer.from(await res.arrayBuffer());
       if (res.status !== 206 || !total) throw new Error(`HTTP ${res.status}`);
-      const safe = i => (b[i] << 21) | (b[i + 1] << 14) | (b[i + 2] << 7) | b[i + 3];
-      let start = 0;
-      let copyright = '';
-      if (b.toString('latin1', 0, 3) === 'ID3') {
-        start = 10 + safe(6);
-        for (let p = 10; p < start - 10 && /^[A-Z0-9]{4}$/.test(b.toString('latin1', p, p + 4)); ) {
-          const size = b[3] === 3 ? b.readUInt32BE(p + 4) : safe(p + 4);
-          if (b.toString('latin1', p, p + 4) === 'TCOP') {
-            const enc = ['latin1', 'utf-16', 'utf-16be', 'utf-8'][b[p + 10]];
-            copyright = new TextDecoder(enc).decode(b.subarray(p + 11, p + 10 + size)).replace(/\0/g, '').trim();
-          }
-          p += 10 + size;
-        }
-      }
-      if (b[start] !== 0xff || (b[start + 1] & 0xe0) !== 0xe0) throw new Error('the sound does not begin after the tag');
-      return { total, start, copyright, seconds: secondsOf(b.subarray(start), total - start) };
+      return { b, total };
     } catch (err) {
-      if (tries >= 3) throw new Error(`${url}: ${err.message}`);
+      if (tries >= 4) throw new Error(`${url}: ${err.message}`);
+      await new Promise(resolve => setTimeout(resolve, 1000 * (tries + 1)));
     }
   }
+}
+
+const isFrame = (b, i) => b[i] === 0xff && (b[i + 1] & 0xe6) === 0xe2 && b[i + 2] >> 4 > 0 && b[i + 2] >> 4 < 15 && ((b[i + 2] >> 2) & 3) < 3;
+
+async function head(url) {
+  const { b, total } = await part(url, 0, 131072);
+  const safe = i => (b[i] << 21) | (b[i + 1] << 14) | (b[i + 2] << 7) | b[i + 3];
+  let start = 0;
+  let copyright = '';
+  if (b.toString('latin1', 0, 3) === 'ID3') {
+    start = 10 + safe(6);
+    for (let p = 10; p < Math.min(start - 10, b.length - 10) && /^[A-Z0-9]{4}$/.test(b.toString('latin1', p, p + 4)); ) {
+      const size = b[3] === 3 ? b.readUInt32BE(p + 4) : safe(p + 4);
+      if (b.toString('latin1', p, p + 4) === 'TCOP') {
+        const enc = ['latin1', 'utf-16', 'utf-16be', 'utf-8'][b[p + 10]];
+        copyright = new TextDecoder(enc).decode(b.subarray(p + 11, p + 10 + size)).replace(/\0/g, '').trim();
+      }
+      p += 10 + size;
+    }
+  }
+  // A tag with a large picture in it is longer than what was read.
+  let sound = start + 4096 < b.length ? b.subarray(start) : (await part(url, start, 8192)).b;
+  let skip = 0;
+  while (skip < sound.length - 4 && !isFrame(sound, skip)) skip++;
+  if (skip >= sound.length - 4) throw new Error(`${url}: no sound after the tag`);
+  sound = sound.subarray(skip);
+  start += skip;
+  return { total, start, copyright, seconds: secondsOf(sound, total - start) };
 }
 
 const uint = (list, bytes) => {
@@ -82,37 +160,46 @@ const uint = (list, bytes) => {
 };
 const copyrights = [''];
 const lines = [];
+const surahNumbers = Array.from({ length: 114 }, (_, i) => i + 1);
+async function all(work) {
+  const out = [];
+  for (let from = 0; from < 114; from += 12) out.push(...(await Promise.all(surahNumbers.slice(from, from + 12).map(work))));
+  return out;
+}
 for (const r of recitations) {
-  const heads = [];
-  for (let from = 1; from <= 114; from += 12) {
-    const batch = Array.from({ length: Math.min(12, 115 - from) }, (_, i) => from + i);
-    heads.push(
-      ...(await Promise.all(
-        batch.map(n => head(`https://cdn.mp3quran.net/audio/${r.folder}${String(n).padStart(3, '0')}.mp3`)),
-      )),
-    );
-  }
-  const sizes = Buffer.from(r.table.z, 'base64');
-  const lengths = Buffer.from(r.table.d, 'base64');
-  heads.forEach(({ total, seconds }, i) => {
-    const was = sizes.readUInt32BE(i * 4);
-    const length = lengths.readUIntBE(i * 3, 3) / 100;
-    if (total !== was) {
-      // The source has replaced the file since the app measured it: its length is the new file's own.
-      console.warn(`${r.id} ${i + 1}: ${total} bytes at the source, ${was} in the app; ${seconds.toFixed(2)} s, was ${length} s`);
-      lengths.writeUIntBE(Math.round(seconds * 100), i * 3, 3);
-      sizes.writeUInt32BE(total, i * 4);
+  const missing = r.table?.x ?? [];
+  let sizes, lengths, starts, notices;
+  if (r.joined) {
+    sizes = await all(async n => (await part(`https://everyayah.com/data/${r.folder}/zips/${String(n).padStart(3, '0')}.zip`, 0, 1)).total);
+    lengths = starts = sizes.map(() => 0);
+    notices = sizes.map(() => 0);
+  } else {
+    const heads = await all(n => head(`https://cdn.mp3quran.net/audio/${r.folder}${String(n).padStart(3, '0')}.mp3`));
+    sizes = heads.map(h => h.total);
+    lengths = heads.map(h => Math.round(h.seconds * 100));
+    starts = heads.map(h => h.start);
+    notices = heads.map(({ copyright: c }) => {
+      if (!copyrights.includes(c)) copyrights.push(c);
+      return copyrights.indexOf(c);
+    });
+    if (r.table) {
+      const was = { sizes: Buffer.from(r.table.z, 'base64'), lengths: Buffer.from(r.table.d, 'base64') };
+      for (const [i, bytes] of sizes.entries()) {
+        if (missing.includes(i + 1)) continue;
+        const length = was.lengths.readUIntBE(i * 3, 3);
+        if (bytes === was.sizes.readUInt32BE(i * 4)) lengths[i] = length; // measured by the app, frame by frame
+        // The source has replaced the file since the app measured it: its length is the new file's own.
+        else console.warn(`${r.id} ${i + 1}: ${bytes} bytes at the source, ${was.sizes.readUInt32BE(i * 4)} in the app; ${lengths[i] / 100} s, was ${length / 100} s`);
+        if (Math.abs(heads[i].seconds - lengths[i] / 100) > Math.max(1, length / 5000) || Math.abs(lengths[i] - length) > length * 0.05) throw new Error(`${r.id} ${i + 1}: ${heads[i].seconds} s is another recording than ${length / 100} s`);
+      }
     }
-    if (Math.abs(seconds - length) > Math.max(1, length * 0.02)) throw new Error(`${r.id} ${i + 1}: ${seconds} s is another recording than ${length} s`);
-  });
-  const notices = heads.map(({ copyright: c }) => {
-    if (!copyrights.includes(c)) copyrights.push(c);
-    return copyrights.indexOf(c);
-  });
+  }
+  if (notices.some(n => n > 9)) throw new Error('more notices than one digit holds');
   lines.push(
-    `  {\n    id: '${r.id}',\n    name: ${JSON.stringify(r.name)},\n    arabicName: '${r.arabicName}',\n    riwayah: '${r.riwayah}',\n    folder: '${r.folder}',\n` +
-      `    lengths:\n      '${lengths.toString('base64')}',\n    sizes:\n      '${sizes.toString('base64')}',\n    starts:\n      '${uint(heads.map(h => h.start), 3)}',\n    notices: '${notices.join('')}',\n  },`,
+    `  {\n    id: '${r.id}',\n    name: ${JSON.stringify(r.name)},\n    arabicName: '${r.arabicName}',\n    riwayah: '${r.riwayah}',\n    style: '${r.style}',\n    files: '${r.joined ? 'ayah' : 'surah'}',\n    folder: '${r.folder}',\n    missing: ${JSON.stringify(missing)},\n` +
+      `    lengths:\n      '${r.joined ? '' : uint(lengths, 3)}',\n    sizes:\n      '${uint(sizes, 4)}',\n    starts:\n      '${r.joined ? '' : uint(starts, 3)}',\n    notices: '${notices.join('')}',\n  },`,
   );
+  console.log(r.id);
 }
 fs.writeFileSync(
   new URL('../src/data/recitations.ts', import.meta.url),
@@ -123,13 +210,31 @@ export const SURAH_TABLE: readonly (readonly [string, string, number])[] = [
 ${surahs.map(s => `  [${JSON.stringify(s[0])}, '${s[1]}', ${s[2]}],`).join('\n')}
 ];
 
+export interface RecitationRow {
+  id: string;
+  name: string;
+  arabicName: string;
+  riwayah: 'hafs' | 'shubah' | 'warsh' | 'qalun';
+  style: '' | 'Mujawwad' | 'Muallim';
+  files: 'surah' | 'ayah';
+  folder: string;
+  missing: readonly number[];
+  lengths: string;
+  sizes: string;
+  starts: string;
+  notices: string;
+}
+
 /** The copyright notices the source's files carry. */
 export const NOTICES: readonly string[] = ${JSON.stringify(copyrights, null, 2)};
 
-/** base64, big-endian: \`lengths\` uint24 in 10 ms, \`sizes\` uint32 in bytes, \`starts\` uint24, the byte the sound begins at. */
-export const RECITATION_TABLE = [
+/**
+ * \`files: 'surah'\` is a file per surah at mp3quran.net, \`'ayah'\` a ZIP per surah at EveryAyah with a file per ayah.
+ * base64, big-endian: \`lengths\` uint24 in 10 ms, \`sizes\` uint32 in bytes, \`starts\` uint24, the byte the sound begins at.
+ */
+export const RECITATION_TABLE: readonly RecitationRow[] = [
 ${lines.join('\n')}
-] as const;
+];
 `,
 );
 console.log(`${recitations.length} recitations, ${copyrights.length - 1} notices`);

@@ -153,7 +153,7 @@ function artistObj(a: Artist) {
   };
 }
 
-const albumName = (r: ReciterEntry): string => `Quran (${r.riwayahFull})`;
+const albumName = (r: ReciterEntry): string => `Quran (${r.riwayahFull}${r.style ? `, ${r.style}` : ''})`;
 
 function albumObj(r: ReciterEntry) {
   return {

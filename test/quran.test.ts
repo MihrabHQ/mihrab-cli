@@ -11,7 +11,7 @@ import {
   runQuranStatus,
 } from '../src/commands/quran.js';
 import { createStyle } from '../src/format/ansi.js';
-import { quranCatalog } from '../src/quran/catalog.js';
+import { quranCatalog, RECITERS } from '../src/quran/catalog.js';
 
 describe('mihrab quran download manager', () => {
   it('parses surah lists and ranges accurately', () => {
@@ -88,18 +88,30 @@ describe('mihrab quran download manager', () => {
 });
 
 describe('the catalogue of recitations', () => {
-  it('has 114 whole surahs of each, with lengths and sizes that agree', () => {
+  it('has every recitation the app offers, and says where one is not a whole file per surah', () => {
     const { surahs, recitations } = quranCatalog();
     assert.equal(surahs.length, 114);
     assert.equal(surahs.reduce((n, s) => n + s.ayahs, 0), 6236);
-    assert.ok(recitations.length >= 14);
+    assert.equal(recitations.length, 59);
+    assert.equal(new Set(recitations.map(r => r.id)).size, 59);
+    // One to an album: no two of a reciter are told apart by nothing.
+    assert.equal(new Set(recitations.map(r => `${r.reciter.id} ${r.riwayah.name} ${r.style?.name}`)).size, 59);
+    assert.deepEqual(recitations.filter(r => r.files === 'ayah').map(r => r.id), ['alili', 'mansoori']);
+    assert.deepEqual(recitations.filter(r => r.missing.length > 0).map(r => [r.id, r.missing]), [['buaijan', [20]]]);
     for (const r of recitations) {
-      for (const list of [r.seconds, r.bytes, r.starts, r.notices]) assert.equal(list.length, 114, r.id);
-      r.seconds.forEach((seconds, i) => {
-        const kbps = ((r.bytes[i]! - r.starts[i]!) * 8) / seconds / 1000;
-        const nearest = [64, 96, 128, 160, 192, 256, 320].find(k => Math.abs(kbps - k) / k < 0.02);
-        assert.ok(nearest, `${r.id} ${i + 1}: ${kbps.toFixed(1)} kbit/s`);
+      assert.match(r.url, r.files === 'surah' ? /^https:\/\/cdn\.mp3quran\.net\/audio\/[\w/-]+\/\{surah\}\.mp3$/ : /^https:\/\/everyayah\.com\/data\/\w+\/zips\/\{surah\}\.zip$/);
+      assert.equal(r.bytes.length, 114, r.id);
+      assert.equal(r.notices.length, 114, r.id);
+      assert.ok(r.files === 'ayah' ? r.seconds === null : r.seconds!.length === 114, r.id);
+      r.seconds?.forEach((seconds, i) => {
+        const kbps = (r.bytes[i]! * 8) / seconds / 1000;
+        assert.ok(kbps > 15 && kbps < 420, `${r.id} ${i + 1}: ${kbps.toFixed(1)} kbit/s`);
       });
     }
+  });
+
+  it('plays those with all 114 surahs', () => {
+    assert.equal(RECITERS.length, 56);
+    for (const r of RECITERS) assert.ok(r.seconds.every(s => s > 3) && r.bytes.every(b => b > 10_000), r.id);
   });
 });

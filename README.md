@@ -156,6 +156,7 @@ docker compose up -d
 | `GET /api/next` | JSON | Homepage, Glance, TRMNL, scripts |
 | `GET /api/ha` | JSON (flat ISO timestamps) | Home Assistant `device_class: timestamp` sensors + `is_ramadan` / `is_friday` / `in_last_third` |
 | `GET /api/week`, `/api/month`, `/api/ramadan` | JSON / CSV | Dashboards, spreadsheets (`?format=csv`) |
+| `GET /api/places?q=` | JSON | The listed places by name (`&country=GB`, `&limit=30`) |
 | `GET /api/qibla` | JSON | Bearing, compass, distance |
 | `GET /calendar.ics` | iCalendar | Live calendar subscription (`?days=30&alarm=10&duration=20&busy=1`) |
 | `GET /feed.xml` | RSS 2.0 | FreshRSS, Nextcloud News, Glance RSS widget (`?days=7`) |

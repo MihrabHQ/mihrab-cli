@@ -34,6 +34,7 @@ import { startMqttBridge } from './mqtt.js';
 import { runCaldavSync, sendNextcloudTalkMessage } from './nextcloud.js';
 import { parsePrayersArg } from './range.js';
 import { handleSubsonicRequest, type SubsonicOptions } from './subsonic.js';
+import { runPlaces } from './places.js';
 import { runSync } from './sync.js';
 import { alreadyReached, findReachedPrayer, reachedMessage } from './watch.js';
 import { failureReason, sendPrayerWebhook, webhookFormatFor, type DeliveryFailure } from './webhook.js';
@@ -174,6 +175,21 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
         );
         return;
       }
+      // The listed places, for a program that lets its reader choose one.
+      if (pathname === '/api/places') {
+        const limit = Number(params.get('limit') ?? 30);
+        const body = await runPlaces({
+          query: params.get('q') ?? undefined,
+          country: params.get('country') || undefined,
+          authority: params.get('authority')?.toLowerCase() || undefined,
+          limit: Number.isInteger(limit) && limit >= 1 ? Math.min(limit, 200) : 30,
+          json: true,
+          style: createStyle(false),
+        });
+        send(res, 200, 'application/json; charset=utf-8', body, corsHeaders);
+        return;
+      }
+
       const cfg = applyQueryOverrides(baseCfg, params);
       const clock = cfg.clock ?? '24h';
       const now = getNow();

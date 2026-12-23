@@ -141,6 +141,16 @@ describe('homelab HTTP server (mihrab serve)', () => {
     assert.equal(far.status, 400);
   });
 
+  it('finds listed places by name and country', async () => {
+    const all = await getJson('/api/places?q=London');
+    assert.ok(new Set(all.places.map((p: any) => p.country)).size >= 3);
+    const gb = await getJson('/api/places?q=London&country=GB&limit=2');
+    assert.equal(gb.places.length, 2);
+    assert.ok(gb.total > 2 && gb.places.every((p: any) => p.country === 'GB'));
+    assert.deepEqual((await getJson('/api/places?q=Atlantis')).places, []);
+    assert.equal((await fetch(`${baseUrl}/api/places?q=x&authority=nobody`)).status, 400);
+  });
+
   it('returns 404 for unknown paths, 400 for invalid dates, and honours reverse-proxy headers & HEAD', async () => {
     const notFound = await fetch(`${baseUrl}/nope`);
     assert.equal(notFound.status, 404);

@@ -21,5 +21,6 @@ All notable changes to `mihrab-cli` are recorded here.
   - Coordinates use the time zone on the ground there. Where the sun does not rise or set, the calculation says so.
   - ʿIshāʾ after midnight stays the next prayer until it comes, in every output and alert.
   - Hijri dates in the prayer source's own calendar where it has one (`--hijri`, `hijriOffset`), naming the calendar and any month that is only predicted.
-  - Standalone programs for Linux, macOS and Windows.
+  - Standalone programs for Linux (glibc, and musl for Alpine), macOS and Windows.
+  - `GET /api/places` on `mihrab serve`: the listed places by name.
   - Home Assistant keeps the same sensors when the place is changed.

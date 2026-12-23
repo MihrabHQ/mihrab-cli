@@ -42,6 +42,8 @@ jobs:
         include:
           - { os: ubuntu-latest, target: bun-linux-x64, artifact: mihrab-linux-x64, run: true }
           - { os: ubuntu-latest, target: bun-linux-arm64, artifact: mihrab-linux-arm64, run: false }
+          - { os: ubuntu-latest, target: bun-linux-x64-musl, artifact: mihrab-linux-x64-musl, run: false, alpine: true }
+          - { os: ubuntu-latest, target: bun-linux-arm64-musl, artifact: mihrab-linux-arm64-musl, run: false }
           - { os: macos-latest, target: bun-darwin-arm64, artifact: mihrab-darwin-arm64, run: true }
           - { os: macos-latest, target: bun-darwin-x64, artifact: mihrab-darwin-x64, run: false }
           - { os: windows-latest, target: bun-windows-x64, artifact: mihrab-windows-x64.exe, run: true }
@@ -60,6 +62,8 @@ jobs:
       - run: bun build ./src/entry.ts --compile --target=${{ matrix.target }} --outfile=${{ matrix.artifact }}
       - if: matrix.run
         run: node scripts/check-binary.mjs ./${{ matrix.artifact }}
+      - if: matrix.alpine
+        run: docker run --rm -v "$PWD:/w" -w /w node:22-alpine sh -c 'apk add -q libstdc++ && node scripts/check-binary.mjs ./${{ matrix.artifact }}'
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

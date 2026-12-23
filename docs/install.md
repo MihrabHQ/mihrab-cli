@@ -279,7 +279,7 @@ The [Mihrab app for Nextcloud](https://github.com/MihrabHQ/mihrab-nextcloud) nee
    - without a server: **Download and use it** puts the program on the machine Nextcloud runs on.
 3. Everyone chooses their own city in the app.
 
-[Which way suits which Nextcloud](https://github.com/MihrabHQ/mihrab-nextcloud#connect-it): All-in-One, Snap, web hosting and others.
+[Connecting the two, step by step](https://github.com/MihrabHQ/mihrab-nextcloud/blob/main/docs/connect.md): which address, which way suits which Nextcloud, and what to do when it does not connect.
 
 ## When it does not work
 

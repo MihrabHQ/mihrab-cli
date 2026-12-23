@@ -8,28 +8,25 @@ For coordinates outside those authorities, `mihrab` offers an explicit `adhan` c
 
 ## Install
 
-> **Not released yet.** Until the first version is on npm and GHCR, build it from this repository:
+Each [release](https://github.com/MihrabHQ/mihrab-cli/releases/latest) has a standalone program for Linux (glibc and musl), macOS and Windows that needs nothing else. On Linux, for example:
+
+```sh
+curl -fLo ~/.local/bin/mihrab --create-dirs https://github.com/MihrabHQ/mihrab-cli/releases/latest/download/mihrab-linux-x64
+chmod +x ~/.local/bin/mihrab
+```
+
+`SHA256SUMS.txt` beside them has their checksums.
+
+> **It is not on npm yet.** A package of this name there is not from us until this line is gone. With Node.js 18 or later it can be built from here:
 >
 > ```sh
 > git clone https://github.com/MihrabHQ/mihrab-cli && cd mihrab-cli
 > npm ci && npm run build && npm link
 > ```
 
-```sh
-npm install -g mihrab-cli
-```
-
-Or run directly without installing:
-
-```sh
-npx mihrab-cli --city Stockholm
-```
-
-Each [release](https://github.com/MihrabHQ/mihrab-cli/releases) also has standalone programs for Linux, macOS and Windows that need no Node.js.
-
 ### Docker (multi-arch `linux/amd64`, `linux/arm64`)
 
-Useful for homelab / self-hosted setups, cron containers, or machines without Node installed (for status bars like Waybar or tmux, prefer the native binary or `npm` install to avoid container startup latency):
+Useful for homelab / self-hosted setups, cron containers, or machines without Node installed (for status bars like Waybar or tmux, prefer the standalone program to avoid container startup latency):
 
 ```sh
 docker run --rm ghcr.io/mihrabhq/mihrab-cli --city Stockholm --night
@@ -37,8 +34,6 @@ docker run --rm ghcr.io/mihrabhq/mihrab-cli ramadan 2027 --ics --city Stockholm 
 ```
 
 Pass `MIHRAB_CITY` (with `MIHRAB_COUNTRY`), `MIHRAB_LAT` and `MIHRAB_LON`, or `MIHRAB_PLACE_ID` as environment variables, or mount a persistent config directory at `/home/node/.config/mihrab`.
-
-Requires Node.js 18 or later (when installed via npm).
 
 ## Quick start
 

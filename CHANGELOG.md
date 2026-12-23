@@ -4,6 +4,8 @@ All notable changes to `mihrab-cli` are recorded here.
 
 ## Unreleased
 
+## 0.1.0 (2026-12-23)
+
 ### Added
 - Initial release of `mihrab-cli` (`mihrab` binary):
   - Offline-first prayer times across all certified authorities in `mihrab-methods`, with lazy per-authority loading for fast startup.

@@ -100,20 +100,54 @@ for (const r of recitations) r.arabicName = people.get(r.name); // one person, o
 const key = r => r.shown.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 recitations.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)); // as the app's picker has them
 
-/** How long the sound is, by its first frame: the count of frames where it has one (Xing), else its constant bit rate. */
-function secondsOf(b, bytes) {
-  const v1 = ((b[1] >> 3) & 3) === 3;
-  const rate = [44100, 48000, 32000][(b[2] >> 2) & 3] / (v1 ? 1 : ((b[1] >> 3) & 3) === 2 ? 2 : 4);
-  const kbps = (v1 ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[b[2] >> 4];
-  const at = b.subarray(0, 200).toString('latin1').search(/Xing|Info/);
-  if (at > 0 && b[at + 7] & 1) return (b.readUInt32BE(at + 8) * (v1 ? 1152 : 576)) / rate;
-  return (bytes * 8) / (kbps * 1000);
+const KBPS = { 1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] };
+
+/** What the four bytes of a frame say, or null where none begins. */
+function frame(b, i) {
+  if (i + 4 > b.length || b[i] !== 0xff || (b[i + 1] & 0xe6) !== 0xe2) return null;
+  const version = (b[i + 1] >> 3) & 3;
+  const [bits, rate] = [b[i + 2] >> 4, (b[i + 2] >> 2) & 3];
+  if (version === 1 || rate === 3 || bits === 0 || bits === 15) return null;
+  const first = version === 3;
+  const hertz = [44100, 48000, 32000][rate] / (first ? 1 : version === 2 ? 2 : 4);
+  const kbps = KBPS[first ? 1 : 2][bits];
+  return { hertz, kbps, samples: first ? 1152 : 576, size: Math.floor(((first ? 144000 : 72000) * kbps) / hertz) + ((b[i + 2] >> 1) & 1) };
+}
+
+/** The next frame from here that others follow: anything else looks like one now and then. */
+function sync(b, from) {
+  for (let i = from; i < b.length - 4; i++) {
+    let at = i;
+    let run = 0;
+    const { hertz } = frame(b, i) ?? {};
+    for (let f; run < 5 && (f = frame(b, at)) && f.hertz === hertz; run++) at += f.size;
+    if (run === 5) return i;
+  }
+  return -1;
+}
+
+/** Every frame counted: where the file does not say, and its bit rate is not the same all through. */
+function counted(b, from) {
+  let samples = 0;
+  let hertz = 0;
+  for (let i = sync(b, from); i >= 0 && i < b.length; ) {
+    const f = frame(b, i);
+    if (!f) {
+      i = sync(b, i + 1);
+      continue;
+    }
+    if (hertz && hertz !== f.hertz) throw new Error(`${hertz} and ${f.hertz} Hz in one file`);
+    hertz = f.hertz;
+    samples += f.samples;
+    i += f.size;
+  }
+  return samples / hertz;
 }
 
 async function part(url, from, length) {
   for (let tries = 0; ; tries++) {
     try {
-      const res = await fetch(url, { headers: { Range: `bytes=${from}-${from + length - 1}` }, signal: AbortSignal.timeout(30_000) });
+      const res = await fetch(url, { headers: { Range: `bytes=${from}-${from + length - 1}` }, signal: AbortSignal.timeout(length > 1e6 ? 300_000 : 30_000) });
       const total = Number(/\/(\d+)$/.exec(res.headers.get('content-range') ?? '')?.[1]);
       const b = Buffer.from(await res.arrayBuffer());
       if (res.status !== 206 || !total) throw new Error(`HTTP ${res.status}`);
@@ -125,7 +159,26 @@ async function part(url, from, length) {
   }
 }
 
-const isFrame = (b, i) => b[i] === 0xff && (b[i + 1] & 0xe6) === 0xe2 && b[i + 2] >> 4 > 0 && b[i + 2] >> 4 < 15 && ((b[i + 2] >> 2) & 3) < 3;
+/** How long the sound is, and whether it is of one kind all through. */
+async function secondsOf(url, sound, start, total) {
+  const f = frame(sound, 0);
+  // The first frame may be a note, with the count of the others.
+  const at = sound.subarray(0, 200).toString('latin1').search(/Xing|Info/);
+  const said = at > 0 && sound[at + 7] & 1 ? (sound.readUInt32BE(at + 8) * f.samples) / f.hertz : 0;
+  let same = true;
+  for (const share of [0.2, 0.4, 0.6, 0.8, 0.97]) {
+    const { b } = await part(url, Math.floor(start + (total - start) * share), 12000);
+    const i = sync(b, 0);
+    if (i < 0) continue; // silence of another kind, or a tag at the end
+    const here = frame(b, i);
+    if (here.hertz !== f.hertz) throw new Error(`${url}: ${f.hertz} Hz, and ${here.hertz} further on`);
+    same &&= here.kbps === f.kbps;
+  }
+  if (said) return said;
+  if (same) return ((total - start) * 8) / (f.kbps * 1000);
+  console.warn(`${url}: its bit rate changes; counted`);
+  return counted((await part(url, 0, total)).b, start);
+}
 
 async function head(url) {
   const { b, total } = await part(url, 0, 131072);
@@ -144,13 +197,12 @@ async function head(url) {
     }
   }
   // A tag with a large picture in it is longer than what was read.
-  let sound = start + 4096 < b.length ? b.subarray(start) : (await part(url, start, 8192)).b;
-  let skip = 0;
-  while (skip < sound.length - 4 && !isFrame(sound, skip)) skip++;
-  if (skip >= sound.length - 4) throw new Error(`${url}: no sound after the tag`);
+  let sound = start + 4096 < b.length ? b.subarray(start) : (await part(url, start, 65536)).b;
+  const skip = sync(sound, 0);
+  if (skip < 0) throw new Error(`${url}: no sound after the tag`);
   sound = sound.subarray(skip);
   start += skip;
-  return { total, start, copyright, seconds: secondsOf(sound, total - start) };
+  return { total, start, copyright, seconds: await secondsOf(url, sound, start, total) };
 }
 
 const uint = (list, bytes) => {

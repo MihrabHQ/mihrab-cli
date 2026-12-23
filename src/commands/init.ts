@@ -68,27 +68,30 @@ export async function runInit(opts: InitOptions): Promise<string> {
           : `No national authority outline at (${lat}, ${lon}); using the ${style.bold(loc.method)} calculation, on ${style.bold(loc.tz)} time.\n`,
       );
     } else {
-      const matches = await searchAllPlaces(query, flags.authority);
+      // One place, as `--city` would find it ("London, GB" too); several are listed to choose from.
+      const found = await resolveLocation({ ...flags, city: query }).then(
+        loc => (loc.kind === 'authority' ? [{ place: loc.place }] : []),
+        () => [],
+      );
+      const matches = found.length > 0 ? found : await searchAllPlaces(query, flags.authority);
       if (matches.length === 0) {
-        throw new Error(`No bundled place matching "${query}". Re-run with coordinates "lat, lon".`);
+        throw new Error(`No listed place matching "${query}". Run it again with coordinates: "lat, lon".`);
       }
       const top = matches.slice(0, 12);
       if (top.length === 1) {
         const p = top[0]!.place;
-        nextCfg = { authority: p.authority, placeId: p.id, city: p.name };
+        nextCfg = await configFor({ ...flags, city: undefined, placeId: p.id, authority: undefined });
         stdout.write(`Selected ${style.bold(describePlace(p))} (${p.authority}).\n`);
       } else {
         stdout.write('\nMatching places:\n');
         top.forEach((m, i) => {
           stdout.write(`  ${i + 1}) ${describePlace(m.place)} — ${m.place.authority} (${m.place.id})\n`);
         });
-        const pickRaw = (await rl.question(`Choose [1-${top.length}] (default 1): `)).trim();
-        const idx = pickRaw === '' ? 0 : Number(pickRaw) - 1;
-        if (!Number.isInteger(idx) || idx < 0 || idx >= top.length) {
-          throw new Error('Invalid selection.');
-        }
+        // No default: the first of these is not the likely one, and Enter must not choose London, Ohio.
+        let idx = NaN;
+        while (!top[idx]) idx = Number((await rl.question(`Choose [1-${top.length}]: `)).trim() || NaN) - 1;
         const p = top[idx]!.place;
-        nextCfg = { authority: p.authority, placeId: p.id, city: p.name };
+        nextCfg = await configFor({ ...flags, city: undefined, placeId: p.id, authority: undefined });
       }
     }
 

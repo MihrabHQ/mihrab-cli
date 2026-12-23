@@ -4,7 +4,7 @@ Offline-first Islamic prayer times server matching the published timetables of 2
 
 ## Installation
 
-1. In Home Assistant, go to **Settings → Add-ons → Add-on Store → ⋮ → Repositories**.
+1. In Home Assistant, go to **Settings → Apps → Install app**, then the menu and **Repositories**. In older versions: **Settings → Add-ons → Add-on Store → ⋮ → Repositories**.
 2. Add `https://github.com/MihrabHQ/mihrab-cli`.
 3. Install **Mihrab Prayer Times** and start it. It uses the location set in Home Assistant.
 

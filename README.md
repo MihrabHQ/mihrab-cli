@@ -8,6 +8,8 @@ For coordinates outside those authorities, `mihrab` offers an explicit `adhan` c
 
 ## Install
 
+**[The install guide](docs/install.md)** has the steps for HexOS, TrueNAS, Docker, Unraid, Synology, CasaOS, Portainer, Home Assistant, Kubernetes, Nextcloud, Linux, macOS and Windows. In short:
+
 Each [release](https://github.com/MihrabHQ/mihrab-cli/releases/latest) has a standalone program for Linux (glibc and musl), macOS and Windows that needs nothing else. On Linux, for example:
 
 ```sh
@@ -143,19 +145,7 @@ Or with Docker Compose:
 docker compose up -d
 ```
 
-On **HexOS** it has an install script, [hexos/mihrab.json](hexos/mihrab.json), which is [waiting to be taken into the HexOS catalogue](https://github.com/eshtek/hexos-app-catalog/pull/318). Until it is there, add it as a custom app in TrueNAS, with this as its Compose YAML; the same goes for TrueNAS itself:
-
-```yaml
-services:
-  mihrab:
-    image: ghcr.io/mihrabhq/mihrab-cli:latest
-    restart: unless-stopped
-    command: ["serve", "--host", "0.0.0.0"]
-    environment:
-      MIHRAB_CITY: Stockholm
-    ports:
-      - "3847:3847"
-```
+On HexOS, TrueNAS, Unraid, Synology and other home servers: [the install guide](docs/install.md#the-server).
 
 Without a city, or with one that is not found, the server starts all the same and lets you choose one on its page.
 

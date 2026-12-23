@@ -4,6 +4,12 @@ All notable changes to `mihrab-cli` are recorded here.
 
 ## Unreleased
 
+### Added
+- An install guide for every platform (`docs/install.md`).
+
+### Fixed
+- `mihrab` runs for a user without a home folder, such as a systemd service with `DynamicUser`; before, it stopped with `uv_os_homedir`.
+
 ## 0.1.0 (2026-12-23)
 
 ### Added

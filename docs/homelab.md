@@ -4,6 +4,8 @@ Run `mihrab serve` on a Raspberry Pi, NAS, Proxmox LXC, or Docker host to expose
 
 ## 1. Docker Compose
 
+For HexOS, TrueNAS, Unraid, Synology and others, step by step: [the install guide](install.md). This is the same container, with more of what it can do.
+
 ```yaml
 services:
   mihrab:

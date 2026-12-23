@@ -1,5 +1,11 @@
-# A release: a tag `v<version>` that is package.json's version. Started by hand
-# (Actions, Release, Run workflow) it does everything but publish.
+# A release: a tag `v<version>` that is package.json's version, which
+# `node scripts/release.mjs <version>` makes. Started by hand (Actions, Release,
+# Run workflow) it does everything but publish; with a tag given, it publishes
+# that tag again, for one that stopped halfway.
+#
+# Nothing here waits for a Mac: GitHub's are often not to be had. The programs
+# for macOS are made and signed (ad hoc) on Linux, and run on a Mac afterwards,
+# in a job that holds nothing up.
 #
 # npm: a trusted publisher for this workflow (npmjs.com, mihrab-cli, Settings,
 # Trusted publishing: MihrabHQ / mihrab-cli / release.yml), or an NPM_TOKEN
@@ -13,18 +19,27 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'An existing tag to publish, such as v0.1.0. Empty: publish nothing.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 env:
-  PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
+  TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
+  PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v') }}
+  REF: ${{ inputs.tag || github.ref }}
 
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -33,7 +48,7 @@ jobs:
       - run: npm run preflight
       - name: The tag is the version
         if: env.PUBLISH == 'true'
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
 
   binaries:
     needs: verify
@@ -45,8 +60,8 @@ jobs:
           - { os: ubuntu-latest, target: bun-linux-arm64, artifact: mihrab-linux-arm64, run: false }
           - { os: ubuntu-latest, target: bun-linux-x64-musl, artifact: mihrab-linux-x64-musl, run: false, alpine: true }
           - { os: ubuntu-latest, target: bun-linux-arm64-musl, artifact: mihrab-linux-arm64-musl, run: false }
-          - { os: macos-latest, target: bun-darwin-arm64, artifact: mihrab-darwin-arm64, run: true }
-          - { os: macos-latest, target: bun-darwin-x64, artifact: mihrab-darwin-x64, run: false }
+          - { os: ubuntu-latest, target: bun-darwin-arm64, artifact: mihrab-darwin-arm64, run: false, mac: true }
+          - { os: ubuntu-latest, target: bun-darwin-x64, artifact: mihrab-darwin-x64, run: false, mac: true }
           - { os: windows-latest, target: bun-windows-x64, artifact: mihrab-windows-x64.exe, run: true }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -54,6 +69,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -61,6 +78,14 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: npm ci
       - run: bun build ./src/entry.ts --compile --target=${{ matrix.target }} --outfile=${{ matrix.artifact }}
+      # Unsigned, a Mac with Apple silicon does not start it.
+      - name: Sign for macOS
+        if: matrix.mac
+        run: |
+          curl -fsSL -o rcodesign.tar.gz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz" | sha256sum -c
+          mkdir rcodesign && tar xzf rcodesign.tar.gz -C rcodesign --strip-components=1
+          rcodesign/rcodesign sign ./${{ matrix.artifact }}
       - if: matrix.run
         run: node scripts/check-binary.mjs ./${{ matrix.artifact }}
       - if: matrix.alpine
@@ -71,6 +96,23 @@ jobs:
           path: ${{ matrix.artifact }}
           if-no-files-found: error
 
+  # Tells of a program that does not run on a Mac; a Mac that does not come holds nothing up.
+  macos:
+    needs: binaries
+    continue-on-error: true
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: mihrab-darwin-arm64
+      - run: chmod +x mihrab-darwin-arm64 && node scripts/check-binary.mjs ./mihrab-darwin-arm64
+
   docker:
     needs: verify
     runs-on: ubuntu-latest
@@ -79,6 +121,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - if: env.PUBLISH == 'true'
@@ -92,8 +136,8 @@ jobs:
         with:
           images: ghcr.io/mihrabhq/mihrab-cli
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ env.TAG || 'v0.0.0' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG || 'v0.0.0' }}
             type=raw,value=latest
       - uses: docker/build-push-action@v6
         with:
@@ -115,6 +159,8 @@ jobs:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -125,6 +171,11 @@ jobs:
         run: npm publish --dry-run --access public
       - if: env.PUBLISH == 'true'
         run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "mihrab-cli@$version" version 2> /dev/null | grep -q .; then
+            echo "::notice::$version is on npm already."
+            exit 0
+          fi
           if [ -z "$NPM_TOKEN" ] && ! npm view mihrab-cli version > /dev/null 2>&1; then
             echo "::notice::Not published to npm: no NPM_TOKEN, and no package there yet to have a trusted publisher."
             exit 0
@@ -134,15 +185,17 @@ jobs:
 
   github:
     needs: [verify, binaries, docker]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
       - name: Notes, from the changelog
         run: |
-          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          awk -v v="${TAG#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           test -s notes.md
       - uses: actions/download-artifact@v4
         with:
@@ -153,5 +206,6 @@ jobs:
         run: sha256sum mihrab-* > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG }}
           body_path: notes.md
           files: release-assets/*

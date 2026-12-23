@@ -23,6 +23,7 @@ import {
   formatDuration,
   formatTimeDisplay,
   isValidIsoDate,
+  timelineJson,
   todayForLocation,
 } from '../engine/schedule.js';
 import { createStyle } from '../format/ansi.js';
@@ -305,6 +306,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
                   minutesUntil: nextInfo.minutesUntil,
                 }
               : null,
+            ...(nextInfo ? timelineJson(loc, cfg.asr, now, clock) : {}),
           }),
           corsHeaders,
         );

@@ -347,6 +347,56 @@ export function currentNight(loc: ResolvedLocation, asr?: AsrChoice, now: Date =
   return computeNightThirds(loc, beforeFajr ? computeDay(loc, addDays(todayIso, -1), asr) : today, asr);
 }
 
+/** What comes in the day around now: a prayer, or a time that is not one (sunrise, the night's middle, its last third). */
+export interface DayMark {
+  key: PrayerKey | 'midnight' | 'lastThird';
+  kind: 'prayer' | 'mark';
+  date: string;
+  time: ResolvedTime;
+}
+
+/**
+ * The prayer that came in last, and everything of the coming 24 hours in
+ * order. For a countdown: to the next prayer, and to what comes before it.
+ *
+ * The night's middle and last third are asked of last night too. After
+ * midnight they are still to come, and belong to the day before.
+ */
+export function timeline(
+  loc: ResolvedLocation,
+  asr?: AsrChoice,
+  now: Date = new Date(),
+): { previous: DayMark | null; upcoming: DayMark[] } {
+  const todayIso = todayForLocation(loc, now);
+  const marks: DayMark[] = eventsAround(loc, asr, now).map(e => ({ ...e, kind: e.key === 'sunrise' ? 'mark' : 'prayer' }));
+  for (const date of [addDays(todayIso, -1), todayIso]) {
+    const night = computeNightThirds(loc, computeDay(loc, date, asr), asr);
+    if (!night) continue;
+    marks.push({ key: 'midnight', kind: 'mark', date, time: night.midnight });
+    marks.push({ key: 'lastThird', kind: 'mark', date, time: night.lastThird });
+  }
+  marks.sort((a, b) => a.time.instant.getTime() - b.time.instant.getTime());
+  const nowMs = now.getTime();
+  const passed = marks.filter(m => m.kind === 'prayer' && m.time.instant.getTime() <= nowMs);
+  return {
+    previous: passed[passed.length - 1] ?? null,
+    upcoming: marks.filter(m => m.time.instant.getTime() > nowMs && m.time.instant.getTime() <= nowMs + 24 * 3600_000),
+  };
+}
+
+/** `timeline` as the JSON outputs give it. */
+export function timelineJson(loc: ResolvedLocation, asr: AsrChoice | undefined, now: Date, clock: ClockFormat) {
+  const { previous, upcoming } = timeline(loc, asr, now);
+  const mark = (m: DayMark) => ({
+    key: m.key,
+    kind: m.kind,
+    date: m.date,
+    printed: formatTimeDisplay(m.time.printed, clock),
+    iso: m.time.instant.toISOString(),
+  });
+  return { previous: previous ? mark(previous) : null, upcoming: upcoming.map(mark) };
+}
+
 /** The place as a person tells it from others of its name: "London, United Kingdom". */
 export function placeTitle(day: Pick<ResolvedDay, 'placeName' | 'country'>): string {
   return day.country ? `${day.placeName}, ${countryName(day.country)}` : day.placeName;

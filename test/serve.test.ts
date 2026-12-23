@@ -65,6 +65,9 @@ describe('homelab HTTP server (mihrab serve)', () => {
     assert.equal(today.title, 'El Ghamri Home');
     assert.ok(today.times.fajr.printed24h);
     assert.ok(today.night.lastThird.printed);
+    assert.equal(today.previous.key, 'fajr');
+    assert.deepEqual([today.upcoming[0].key, today.upcoming[0].kind], ['dhuhr', 'prayer']);
+    assert.equal((await getJson('/api/day/2026-06-21')).upcoming, undefined);
 
     const day = await getJson('/api/day/2026-06-21');
     assert.equal(day.date, '2026-06-21');

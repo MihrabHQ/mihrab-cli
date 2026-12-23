@@ -7,6 +7,7 @@ import {
   computeNextPrayer,
   computeNightThirds,
   isValidIsoDate,
+  timelineJson,
   todayForLocation,
 } from '../engine/schedule.js';
 import type { Style } from '../format/ansi.js';
@@ -106,6 +107,7 @@ export async function runToday(cfg: MihrabConfig, opts: TodayOptions): Promise<s
                 date: nextInfo.nextDate,
                 minutesUntil: nextInfo.minutesUntil,
               },
+              ...timelineJson(loc, cfg.asr, now, '24h'),
             }
           : {}),
       },

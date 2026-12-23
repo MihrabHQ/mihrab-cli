@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { alreadyReached, findReachedPrayer, notificationCommand } from '../src/commands/watch.js';
 import { resolveLocation } from '../src/engine/resolver.js';
-import { computeDay, computeNextPrayer, eventsAround } from '../src/engine/schedule.js';
+import { computeDay, computeNextPrayer, eventsAround, timeline } from '../src/engine/schedule.js';
 
 describe('next prayer and rollover boundaries', () => {
   it('returns Fajr before dawn, Dhuhr after sunrise, and rolls over after Isha', async () => {
@@ -144,5 +144,22 @@ describe('next prayer and rollover boundaries', () => {
     assert.ok(win.args.every(a => !a.includes('Aquila')));
     assert.ok(win.env!.MIHRAB_TOAST!.includes('&lt;b&gt;&amp;'));
     assert.equal(notificationCommand('a', 'b', 'aix'), null);
+  });
+
+  it('tells what comes before the next prayer from the prayer itself', async () => {
+    const loc = await resolveLocation({ placeId: 'sweden:stockholm' });
+    const at = (iso: string) => {
+      const { previous, upcoming } = timeline(loc, undefined, new Date(iso));
+      const prayer = upcoming.findIndex(m => m.kind === 'prayer');
+      return [previous?.key, upcoming.slice(0, prayer).map(m => `${m.key} ${m.date}`), upcoming[prayer]!.key];
+    };
+    assert.deepEqual(at('2026-12-15T06:00:00Z'), ['fajr', ['sunrise 2026-12-15'], 'dhuhr']);
+    assert.deepEqual(at('2026-12-15T09:00:00Z'), ['fajr', [], 'dhuhr']);
+    assert.deepEqual(at('2026-12-15T13:00:00Z'), ['asr', [], 'maghrib']);
+    assert.deepEqual(at('2026-12-15T18:00:00Z'), ['isha', ['midnight 2026-12-15', 'lastThird 2026-12-15'], 'fajr']);
+    // 00:30: the last third still to come is last night's.
+    assert.deepEqual(at('2026-12-15T23:30:00Z'), ['isha', ['lastThird 2026-12-15'], 'fajr']);
+    const { upcoming } = timeline(loc, undefined, new Date('2026-12-15T23:30:00Z'));
+    assert.deepEqual(upcoming.map(m => m.key), ['lastThird', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'midnight']);
   });
 });

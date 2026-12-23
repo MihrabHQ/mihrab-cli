@@ -22,5 +22,6 @@ All notable changes to `mihrab-cli` are recorded here.
   - ʿIshāʾ after midnight stays the next prayer until it comes, in every output and alert.
   - Hijri dates in the prayer source's own calendar where it has one (`--hijri`, `hijriOffset`), naming the calendar and any month that is only predicted.
   - Standalone programs for Linux (glibc, and musl for Alpine), macOS and Windows.
+  - `today --json` and `/api/today` give the last prayer (`previous`) and the coming day in order (`upcoming`), with sunrise, Islamic midnight and the last third of the night told from the prayers.
   - `GET /api/places` on `mihrab serve`: the listed places by name.
   - Home Assistant keeps the same sensors when the place is changed.

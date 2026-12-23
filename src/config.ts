@@ -52,6 +52,15 @@ export interface MihrabConfig {
   hijriOffset?: number;
 }
 
+/** The home folder; for a user without one, as a service can be, a folder that is not there, so nothing is read from it. */
+function home(): string {
+  try {
+    return os.homedir();
+  } catch {
+    return '/nonexistent';
+  }
+}
+
 export function getConfigDir(env: NodeJS.ProcessEnv = process.env): string {
   if (env.XDG_CONFIG_HOME) {
     return path.join(env.XDG_CONFIG_HOME, 'mihrab');
@@ -59,7 +68,7 @@ export function getConfigDir(env: NodeJS.ProcessEnv = process.env): string {
   if (process.platform === 'win32' && env.APPDATA) {
     return path.join(env.APPDATA, 'mihrab');
   }
-  return path.join(os.homedir(), '.config', 'mihrab');
+  return path.join(home(), '.config', 'mihrab');
 }
 
 export function getCacheDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -69,7 +78,7 @@ export function getCacheDir(env: NodeJS.ProcessEnv = process.env): string {
   if (process.platform === 'win32' && env.LOCALAPPDATA) {
     return path.join(env.LOCALAPPDATA, 'mihrab', 'cache');
   }
-  return path.join(os.homedir(), '.cache', 'mihrab');
+  return path.join(home(), '.cache', 'mihrab');
 }
 
 export function getConfigPath(override?: string, env: NodeJS.ProcessEnv = process.env): string {

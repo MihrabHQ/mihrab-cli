@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { runSync } from '../src/commands/sync.js';
 import {
+  getCacheDir,
   getConfigPath,
   mergeConfig,
   parseEnvConfig,
@@ -29,6 +30,14 @@ describe('config & sync', () => {
     assert.throws(() => parseEnvConfig({ MIHRAB_LAT: '91' }), /MIHRAB_LAT/);
     assert.throws(() => parseEnvConfig({ MIHRAB_LON: 'east' }), /MIHRAB_LON/);
     assert.throws(() => parseEnvConfig({ MIHRAB_ASR: 'hanfi' }), /Asr/);
+  });
+
+  it('does without a home folder, as a service has to', t => {
+    t.mock.method(os, 'homedir', () => {
+      throw new Error('ENOENT: no such file or directory, uv_os_homedir');
+    });
+    assert.deepEqual(readConfig(getConfigPath(undefined, {})), {});
+    assert.equal(getCacheDir({ XDG_CACHE_HOME: '/var/cache' }), path.join('/var/cache', 'mihrab'));
   });
 
   it('reads, writes, and merges config with flag > env > file precedence', () => {

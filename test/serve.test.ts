@@ -193,6 +193,52 @@ describe('homelab HTTP server (mihrab serve)', () => {
   });
 });
 
+describe('a server without a place of its own', () => {
+  const started: http.Server[] = [];
+  after(() => started.forEach(s => (s.close(), s.closeAllConnections())));
+  const start = async (cfg: Parameters<typeof createMihrabServer>[0]) => {
+    const server = createMihrabServer(cfg, { host: '127.0.0.1', port: 0, cors: false, version: '0.1.0' });
+    started.push(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { base, get: async (path: string) => { const r = await fetch(base + path); return { status: r.status, text: await r.text() }; } };
+  };
+
+  it('is well, and answers whoever says where', async () => {
+    const s = await start({});
+    const health = await s.get('/health');
+    assert.equal(health.status, 200);
+    assert.deepEqual([JSON.parse(health.text).ok, JSON.parse(health.text).place], [true, null]);
+    assert.equal(JSON.parse((await s.get('/api/today?city=Oslo')).text).source.authority, 'norway');
+    assert.equal((await s.get('/api/today')).status, 400);
+    assert.equal((await s.get('/health?city=Atlantis')).status, 400);
+  });
+
+  it('lets one choose a city on its page', async () => {
+    const s = await start({});
+    const first = await s.get('/');
+    assert.equal(first.status, 200);
+    assert.ok(first.text.includes('name="city"') && !first.text.includes('<script'));
+    assert.match((await s.get('/?city=Stockholm')).text, /Stockholm, Sweden/);
+    const london = await s.get('/?city=London');
+    assert.match(london.text, /There is more than one London/);
+    const id = /placeId=([^"]+)">London[^<]*, United Kingdom/.exec(london.text)![1]!;
+    assert.match((await s.get(`/?placeId=${id}`)).text, /Fajr/);
+    assert.match((await s.get('/?city=%3Cb%3EX')).text, /No city called &quot;&lt;b&gt;X&quot; is listed/);
+  });
+
+  it('says so when the city it was started for is none, or more than one', async () => {
+    const none = await start({ city: 'Nonsenseville' });
+    assert.match((await none.get('/')).text, /No city called &quot;Nonsenseville&quot;/);
+    const many = await start({ city: 'London' });
+    assert.match((await many.get('/')).text, /London[^<]*, United Kingdom/);
+  });
+
+  it('is not started when it is to send something out', async () => {
+    await assert.rejects(runServe({ city: 'Nonsenseville' }, { host: '127.0.0.1', port: 0, cors: false, version: '0', webhookUrl: 'http://127.0.0.1:9/' }), /No place matching/);
+  });
+});
+
 describe('webhook alerts, over a real connection', () => {
   const got: { headers: http.IncomingHttpHeaders; body: string }[] = [];
   let answer = 200;

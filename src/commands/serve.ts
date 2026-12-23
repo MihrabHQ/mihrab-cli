@@ -10,7 +10,7 @@ import {
 import { findRamadanSpan, hijriChoiceFor, hijriDateFor } from '../engine/hijri.js';
 import { buildHaState } from '../engine/haState.js';
 import { computeQibla } from '../engine/qibla.js';
-import { resolveLocation } from '../engine/resolver.js';
+import { citiesNamed, describePlace, resolveLocation, type ResolvedLocation } from '../engine/resolver.js';
 import {
   PRAYER_LABELS,
   addDays,
@@ -28,7 +28,7 @@ import {
 } from '../engine/schedule.js';
 import { createStyle } from '../format/ansi.js';
 import { formatCsv } from '../format/csv.js';
-import { formatHtmlDashboard } from '../format/html.js';
+import { formatHtmlChooser, formatHtmlDashboard } from '../format/html.js';
 import { formatIcs } from '../format/ics.js';
 import { formatRssFeed } from '../format/rss.js';
 import { startMqttBridge } from './mqtt.js';
@@ -202,7 +202,43 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
       const clock = cfg.clock ?? '24h';
       const now = getNow();
 
-      const loc = await resolveLocation(cfg);
+      const choose = async (status: number, query = '', message?: string) => {
+        const cities = query ? await citiesNamed(query) : [];
+        const html = formatHtmlChooser({ title, message, query, cities: cities.map(p => ({ id: p.id, label: describePlace(p) })) });
+        send(res, status, 'text/html; charset=utf-8', html, corsHeaders);
+      };
+      if (pathname === '/' && params.get('choose') === '1') {
+        await choose(200, params.get('city') ?? '');
+        return;
+      }
+
+      const asked = ['placeId', 'place', 'city', 'country', 'lat', 'lon', 'authority'].some(k => params.get(k));
+      let loc: ResolvedLocation;
+      try {
+        loc = await resolveLocation(cfg);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        // A server without a place of its own is well, and says so; what it is asked for with a place, it answers.
+        if (pathname === '/health' && !asked) {
+          const none = { place: null, authority: null, fallbackMethod: null, status: null };
+          send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, version: opts.version, ...none, note: message }), corsHeaders);
+          return;
+        }
+        if (pathname === '/') {
+          // The city asked for, or the one the server was started for: a name can be of more than one, or of none.
+          const city = (asked ? params.get('city') : baseCfg.city) ?? '';
+          const why = /is more than one place/.test(message)
+            ? `There is more than one ${city}.`
+            : /^No place matching/.test(message)
+              ? `No city called "${city}" is listed.`
+              : asked || city
+                ? message
+                : undefined;
+          await choose(asked ? 400 : 200, city, why);
+          return;
+        }
+        throw err;
+      }
       const todayIso = todayForLocation(loc, now);
 
       if (pathname === '/health') {
@@ -533,11 +569,17 @@ function deliveryLog(name: string): (result: DeliveryFailure) => void {
 }
 
 export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promise<void> {
-  // Validate default location up front so misconfiguration fails immediately at startup.
-  const loc = await resolveLocation(baseCfg);
-  const placeName = loc.kind === 'authority' ? loc.place.name : loc.placeName;
+  // What is sent out by itself is for a place, and without one nothing is started. A server that only answers can do
+  // without: whoever asks says where, and its page lets one choose. In a container the other way is a restart, over
+  // and over, that nobody reads the reason of.
+  const loc = await resolveLocation(baseCfg).catch((err: unknown) => {
+    if (opts.webhookUrl || opts.talkUrl || opts.mqttUrl || opts.caldavUrl) throw err;
+    process.stderr.write(`mihrab serve: ${failureReason(err)}\nIt is started without a place of its own: choose one on its page, or in what asks it.\n`);
+    return null;
+  });
+  const placeName = loc === null ? 'no place of its own' : loc.kind === 'authority' ? loc.place.name : loc.placeName;
   const title = opts.title || 'Mihrab';
-  hijriChoiceFor(loc, baseCfg);
+  if (loc) hijriChoiceFor(loc, baseCfg);
   const webhookFormat = opts.webhookUrl ? webhookFormatFor(opts.webhookUrl, opts.webhookFormat) : 'json';
   if (Boolean(opts.talkUrl) !== Boolean(opts.talkSecret)) {
     throw new Error('Nextcloud Talk alerts need both --talk-url and --talk-secret.');
@@ -574,7 +616,7 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
 
   // Optional Home Assistant MQTT Auto-Discovery bridge.
   let mqttStop: (() => Promise<void>) | null = null;
-  if (opts.mqttUrl) {
+  if (opts.mqttUrl && loc) {
     const bridge = await startMqttBridge(loc, baseCfg, {
       url: opts.mqttUrl,
       username: opts.mqttUser,
@@ -587,7 +629,7 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
 
   // Optional webhook + Nextcloud Talk push loop (10s resolution, never fires retroactively on startup).
   const hasTalk = Boolean(opts.talkUrl && opts.talkSecret);
-  if (opts.webhookUrl || hasTalk) {
+  if (loc && (opts.webhookUrl || hasTalk)) {
     const webhookUrl = opts.webhookUrl;
     const beforeMinutes = Math.max(0, opts.beforeMinutes ?? 0);
     const logWebhook = deliveryLog('webhook');
@@ -665,8 +707,9 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
   if (opts.autoSync) {
     const runBgSync = () => {
       void runSync(baseCfg, {
-        all: false,
-        authority: loc.kind === 'authority' ? loc.authority : undefined,
+        // Without a place of its own it is asked for any: every list, then.
+        all: loc === null,
+        authority: loc?.kind === 'authority' ? loc.authority : undefined,
         json: false,
         style: createStyle(false),
       }).catch(() => {

@@ -28,8 +28,12 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
 - **A time zone comes from the place**, never from the computer.
 - Every option is in `src/options.ts`: the parser and the shell completions
   both read it. The help text and the README say what it does.
-- The version is in `package.json`, `src/version.ts` and
-  `homeassistant-addon/config.yaml`; `test/release.test.ts` holds them equal.
+- The version is in `package.json`, `src/version.ts`,
+  `homeassistant-addon/config.yaml` and `hexos/mihrab.json`; `test/release.test.ts` holds them equal.
+- `hexos/mihrab.json` is the install script of the HexOS catalogue
+  (eshtek/hexos-app-catalog, which has its rules and `bun _lib/validate.ts`).
+  A release changes the image's tag there, `metadata.version` and
+  `script.version`.
 - `src/data/hijri.ts` is generated: `npm run build`, then
   `node scripts/update-hijri.mjs <hijri.json> <monthStarts.json>`.
 - `src/data/recitations.ts` is generated too:

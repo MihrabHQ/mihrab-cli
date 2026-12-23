@@ -162,6 +162,16 @@ async function placeOfCity(city: City, authority: Authority | undefined): Promis
   return near && near.distanceKm <= NATIONAL_KM ? near.place : first;
 }
 
+/** The cities a name may mean, one listed place for each, for someone to choose from. */
+export async function citiesNamed(name: string, env: NodeJS.ProcessEnv = process.env): Promise<Place[]> {
+  const comma = name.lastIndexOf(',');
+  const country = comma > 0 ? countryCode(name.slice(comma + 1)) : null;
+  const matches = (await searchAllPlaces(country ? name.slice(0, comma) : name, undefined, env)).filter(
+    m => !country || m.place.country === country,
+  );
+  return Promise.all(groupCities(matches.slice(0, 200)).slice(0, 24).map(c => placeOfCity(c, undefined)));
+}
+
 export function describePlace(place: Place): string {
   return `${place.name}, ${countryName(place.country)}`;
 }

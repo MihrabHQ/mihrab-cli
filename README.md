@@ -148,6 +148,10 @@ Or with Docker Compose:
 docker compose up -d
 ```
 
+Or on **HexOS**: Custom Install in Expert Mode, with [hexos/mihrab.json](hexos/mihrab.json).
+
+Without a city, or with one that is not found, the server starts all the same and lets you choose one on its page.
+
 | Endpoint | Format | Use case |
 |---|---|---|
 | `GET /` | HTML (zero JS, auto-refresh, `?compact=1`) | Wall tablet, kiosk, Nextcloud External Sites |

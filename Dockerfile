@@ -17,7 +17,9 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/bin ./bin
 COPY --from=build /app/dist ./dist
 
-RUN mkdir -p /home/node/.config/mihrab /home/node/.cache/mihrab \
+# `docker exec mihrab mihrab quran status`: the command by its own name.
+RUN chmod +x /app/bin/mihrab.js && ln -s /app/bin/mihrab.js /usr/local/bin/mihrab \
+ && mkdir -p /home/node/.config/mihrab /home/node/.cache/mihrab \
  && chown -R node:node /home/node/.config /home/node/.cache
 
 USER node

@@ -13,7 +13,7 @@ import {
 } from 'mihrab-methods/core';
 import type { ClockFormat, FallbackMethodId } from '../config.js';
 import { computeFallbackDay } from './fallback.js';
-import type { ResolvedLocation } from './resolver.js';
+import { countryName, type ResolvedLocation } from './resolver.js';
 
 export type ResolvedBasis = Basis | 'fallback';
 export type ResolvedStatus = DayStatus | 'fallback';
@@ -27,12 +27,15 @@ export interface ResolvedTime {
 export interface NightThirds {
   midnight: ResolvedTime;
   lastThird: ResolvedTime;
+  /** Fajr, when the night is over. */
+  end: Date;
 }
 
 export interface ResolvedDay {
   date: string; // 'YYYY-MM-DD'
   placeName: string;
   placeId: string | null;
+  country: string | null;
   lat: number;
   lon: number;
   sourceKind: 'authority' | 'fallback';
@@ -47,11 +50,14 @@ export interface ResolvedDay {
   times: Record<PrayerKey, ResolvedTime> | null;
   extra?: Partial<Record<ExtraKey, ResolvedTime>>;
   distanceKm?: number;
+  /** Why there are no times, when there are none. */
+  note?: string;
 }
 
 export interface NextPrayerInfo {
   next: PrayerKey;
   nextTime: ResolvedTime;
+  /** The timetable's day it belongs to: yesterday's, for an ʿIshāʾ still to come after midnight. */
   nextDate: string;
   msUntil: number;
   minutesUntil: number;
@@ -116,7 +122,7 @@ export function todayForLocation(loc: ResolvedLocation, now: Date = new Date()):
   if (loc.kind === 'authority') {
     return todayInZone(loc.place.tz, undefined, now);
   }
-  return todayInZone(loc.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', undefined, now);
+  return todayInZone(loc.tz, undefined, now);
 }
 
 export function formatTimeDisplay(hhmm: string, clock: ClockFormat = '24h'): string {
@@ -188,6 +194,7 @@ function mapAuthorityDay(
     date: day.date,
     placeName: loc.place.name,
     placeId: loc.place.id,
+    country: loc.place.country,
     lat: loc.place.lat,
     lon: loc.place.lon,
     sourceKind: 'authority',
@@ -219,6 +226,7 @@ export function computeDay(
       asr,
       tz: loc.tz,
       placeName: loc.placeName,
+      country: loc.country,
     });
   }
   const day = timesFor(loc.place, isoDate, asr ? { asr } : undefined);
@@ -261,6 +269,7 @@ export function computeNightThirds(
   const lastThirdInstant = new Date(maghribMs + Math.round((nightMs * 2) / 3));
 
   return {
+    end: new Date(nextFajrMs),
     midnight: {
       instant: midnightInstant,
       printed: formatInstantOnClock(midnightInstant, today.clock),
@@ -274,10 +283,28 @@ export function computeNightThirds(
   };
 }
 
-function activePrayerFromPrev(prev: PrayerKey | null): PrayerKey | null {
-  if (prev === 'sunrise') return null;
-  if (prev === null) return 'isha';
-  return prev;
+/** One prayer of one day of the timetable. */
+export interface PrayerEvent {
+  key: PrayerKey;
+  /** The timetable's day, which for a late ʿIshāʾ is the day before the clock's. */
+  date: string;
+  time: ResolvedTime;
+}
+
+/**
+ * The prayers around now, in the order they come in: yesterday's, today's and
+ * tomorrow's. A timetable's day is not the clock's. In a northern summer
+ * ʿIshāʾ comes in after midnight and is still the last row of the day before,
+ * so what is next cannot be read from today's rows alone.
+ */
+export function eventsAround(loc: ResolvedLocation, asr?: AsrChoice, now: Date = new Date()): PrayerEvent[] {
+  const todayIso = todayForLocation(loc, now);
+  const events: PrayerEvent[] = [];
+  for (const date of [addDays(todayIso, -1), todayIso, addDays(todayIso, 1)]) {
+    const { times } = computeDay(loc, date, asr);
+    if (times) for (const key of PRAYER_KEYS) events.push({ key, date, time: times[key] });
+  }
+  return events.sort((a, b) => a.time.instant.getTime() - b.time.instant.getTime());
 }
 
 export function computeNextPrayer(
@@ -287,51 +314,47 @@ export function computeNextPrayer(
 ): NextPrayerInfo {
   const todayIso = todayForLocation(loc, now);
   const today = computeDay(loc, todayIso, asr);
-  if (!today.times) {
-    throw new Error(`No prayer times available for ${today.placeName} on ${todayIso}.`);
-  }
-
+  const events = eventsAround(loc, asr, now);
   const nowMs = now.getTime();
-  let prev: PrayerKey | null = null;
-  let prevTime: ResolvedTime | null = null;
-
-  for (const key of PRAYER_KEYS) {
-    const t = today.times[key];
-    if (t.instant.getTime() > nowMs) {
-      const msUntil = t.instant.getTime() - nowMs;
-      return {
-        next: key,
-        nextTime: t,
-        nextDate: today.date,
-        msUntil,
-        minutesUntil: Math.ceil(msUntil / 60000),
-        prev,
-        prevTime,
-        current: activePrayerFromPrev(prev),
-        today,
-      };
-    }
-    prev = key;
-    prevTime = t;
+  const at = events.findIndex(e => e.time.instant.getTime() > nowMs);
+  if (!today.times || at < 0) {
+    throw new Error(`No prayer times available for ${today.placeName} on ${todayIso}.${today.note ? ` ${today.note}` : ''}`);
   }
-
-  // Past Isha: roll over to tomorrow's Fajr.
-  const tomorrowIso = addDays(todayIso, 1);
-  const tomorrow = computeDay(loc, tomorrowIso, asr);
-  if (!tomorrow.times) {
-    throw new Error(`No prayer times available for ${today.placeName} on ${tomorrowIso}.`);
-  }
-  const nextFajr = tomorrow.times.fajr;
-  const msUntil = Math.max(0, nextFajr.instant.getTime() - nowMs);
+  const next = events[at]!;
+  const prev = at > 0 ? events[at - 1]! : null;
+  const msUntil = next.time.instant.getTime() - nowMs;
   return {
-    next: 'fajr',
-    nextTime: nextFajr,
-    nextDate: tomorrow.date,
+    next: next.key,
+    nextTime: next.time,
+    nextDate: next.date,
     msUntil,
     minutesUntil: Math.ceil(msUntil / 60000),
-    prev: 'isha',
-    prevTime: today.times.isha,
-    current: 'isha',
+    prev: prev?.key ?? null,
+    prevTime: prev?.time ?? null,
+    current: prev && prev.key !== 'sunrise' ? prev.key : null,
     today,
   };
+}
+
+/**
+ * The night now, or the one coming: from Maghrib to Fajr. Until Fajr it is
+ * the one that began the evening before.
+ */
+export function currentNight(loc: ResolvedLocation, asr?: AsrChoice, now: Date = new Date()): NightThirds | null {
+  const todayIso = todayForLocation(loc, now);
+  const today = computeDay(loc, todayIso, asr);
+  const beforeFajr = today.times !== null && now.getTime() < today.times.fajr.instant.getTime();
+  return computeNightThirds(loc, beforeFajr ? computeDay(loc, addDays(todayIso, -1), asr) : today, asr);
+}
+
+/** The place as a person tells it from others of its name: "London, United Kingdom". */
+export function placeTitle(day: Pick<ResolvedDay, 'placeName' | 'country'>): string {
+  return day.country ? `${day.placeName}, ${countryName(day.country)}` : day.placeName;
+}
+
+/** Said when the times are a listed place's and the point asked for is some way from it; else null. */
+export function distanceNote(day: ResolvedDay): string | null {
+  return day.distanceKm !== undefined && day.distanceKm >= 10
+    ? `nearest listed place, ${Math.round(day.distanceKm).toLocaleString('en-US')} km from the point given`
+    : null;
 }

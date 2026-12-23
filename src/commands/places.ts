@@ -1,12 +1,13 @@
 import { AUTHORITIES, certifiedSpan, methodInfo, type Authority } from 'mihrab-methods/core';
 import { isValidAuthority, loadAllAuthorities } from '../engine/loader.js';
-import { searchAllPlaces } from '../engine/resolver.js';
+import { countryCode, countryName, searchAllPlaces } from '../engine/resolver.js';
 import type { Style } from '../format/ansi.js';
 
 export async function runPlaces(opts: {
   query?: string;
   authority?: string;
   limit?: number;
+  country?: string;
   json: boolean;
   style: Style;
 }): Promise<string> {
@@ -18,7 +19,9 @@ export async function runPlaces(opts: {
     auth = opts.authority;
   }
 
-  const matches = await searchAllPlaces(opts.query ?? '', auth);
+  const country = opts.country ? countryCode(opts.country) : null;
+  if (opts.country && !country) throw new Error(`Unknown country "${opts.country}". Use a two-letter code such as GB.`);
+  const matches = (await searchAllPlaces(opts.query ?? '', auth)).filter(m => !country || m.place.country === country);
   const limit = opts.limit ?? 30;
   const shown = matches.slice(0, limit);
 
@@ -47,7 +50,7 @@ export async function runPlaces(opts: {
 
   const lines = shown.map(m => {
     const p = m.place;
-    return `${opts.style.bold(p.id.padEnd(28))} ${p.name.padEnd(24)} ${opts.style.dim(`${p.country} · ${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}`)}`;
+    return `${opts.style.bold(p.id.padEnd(28))} ${p.name.padEnd(24)} ${opts.style.dim(`${countryName(p.country)} · ${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}`)}`;
   });
   if (matches.length > limit) {
     lines.push(opts.style.dim(`… and ${matches.length - limit} more. Narrow your query or filter with --authority.`));

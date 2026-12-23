@@ -1,11 +1,13 @@
 import { PRAYER_KEYS } from 'mihrab-methods/core';
 import type { ClockFormat } from '../config.js';
-import type { HijriDate } from '../engine/hijri.js';
+import { hijriBasis, type HijriDate } from '../engine/hijri.js';
 import type { QiblaResult } from '../engine/qibla.js';
 import {
   PRAYER_LABELS,
   formatDuration,
+  distanceNote,
   formatTimeDisplay,
+  placeTitle,
   type NextPrayerInfo,
   type NightThirds,
   type ResolvedDay,
@@ -41,7 +43,8 @@ export function formatHtmlDashboard(opts: {
         const badge = isNext ? `<span class="badge">in ${esc(formatDuration(nextInfo.msUntil))}</span>` : '';
         return `<tr class="${isNext ? 'next' : ''}"><td>${esc(PRAYER_LABELS[k])}</td><td class="time">${esc(t)} ${badge}</td></tr>`;
       }).join('\n')
-    : '<tr><td colspan="2">No prayer times available for this date.</td></tr>';
+    : `<tr><td colspan="2">No prayer times available for this date.${day.note ? ` ${esc(day.note)}` : ''}</td></tr>`;
+  const far = distanceNote(day);
 
   const nightRows = night
     ? `
@@ -85,8 +88,8 @@ export function formatHtmlDashboard(opts: {
 </head>
 <body>
   <main>
-    <h1>${esc(title)} · ${esc(day.placeName)}</h1>
-    <p class="sub">${esc(day.date)}${hijri ? ` · ${esc(hijri.formatted)}` : ''}<br>${esc(day.authorityLabel)} · ${esc(day.clock.label)}</p>
+    <h1>${esc(title)} · ${esc(placeTitle(day))}</h1>
+    <p class="sub">${esc(day.date)}${hijri ? ` · ${esc(hijri.formatted)}` : ''}<br>${esc(day.authorityLabel)} · ${esc(day.clock.label)}${far ? `<br>${esc(`${day.placeName} is the ${far}`)}` : ''}</p>
     ${nextBanner}
     <table>
       ${rows}
@@ -94,6 +97,7 @@ export function formatHtmlDashboard(opts: {
     </table>
     <footer>
       <div>Qibla: ${qibla.bearing.toFixed(1)}° ${esc(qibla.compass)} ${esc(qibla.arrow)} (${qibla.distanceKm.toLocaleString('en-US')} km)</div>
+      ${hijri ? `<div>Hijri: ${esc(hijriBasis(hijri))}</div>` : ''}
       <div>Status: ${esc(statusDescription(day))}</div>${
         compact
           ? ''

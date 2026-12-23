@@ -18,7 +18,7 @@ describe('engine accuracy parity with mihrab-methods', () => {
     { cfg: { authority: 'norway', city: 'Oslo' }, expectedAuthority: 'norway', date: '2026-06-15', label: 'Norway high-latitude' },
     { cfg: { lat: 34.0209, lon: -6.8416 }, expectedAuthority: 'morocco', date: '2026-05-01', label: 'Morocco Habous (coord auto-locate)' },
     { cfg: { authority: 'indonesia', city: 'Jakarta' }, expectedAuthority: 'indonesia', date: '2026-08-17', label: 'Indonesia Kemenag' },
-    { cfg: { authority: 'maldives', city: 'Mal' }, expectedAuthority: 'maldives', date: '2028-02-29', label: 'Maldives repeating leap day' },
+    { cfg: { authority: 'maldives', city: 'Malé' }, expectedAuthority: 'maldives', date: '2028-02-29', label: 'Maldives repeating leap day' },
   ];
 
   for (const c of cases) {

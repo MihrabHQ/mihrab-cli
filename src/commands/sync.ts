@@ -8,7 +8,11 @@ import {
 } from 'mihrab-methods/core';
 import { getCorrectionsCacheDir, type MihrabConfig } from '../config.js';
 import { isValidAuthority, loadAuthority } from '../engine/loader.js';
+import { hijriCachePath, hijriTables, setHijriTables } from '../engine/hijri.js';
+import { compileHijriFeed } from '../engine/hijriFeed.js';
 import { resolveLocation } from '../engine/resolver.js';
+import { HIJRI_RULES } from '../data/hijri.js';
+import { failureReason } from './webhook.js';
 import type { Style } from '../format/ansi.js';
 
 export interface SyncOptions {
@@ -22,17 +26,38 @@ export interface SyncOptions {
 }
 
 export interface SyncEntry {
-  authority: Authority;
+  /** An authority, or 'hijri' for the authorities' Hijri calendars. */
+  authority: Authority | 'hijri';
   status: FetchResult['status'] | 'error';
   detail: string;
 }
 
-function writeCacheAtomic(dir: string, authority: Authority, list: unknown): void {
-  fs.mkdirSync(dir, { recursive: true });
-  const target = path.join(dir, `${authority}.json`);
+function writeCacheAtomic(target: string, list: unknown): void {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, `${JSON.stringify(list)}\n`, 'utf8');
   fs.renameSync(tmp, target);
+}
+
+const HIJRI_FEED_URL = 'https://raw.githubusercontent.com/MihrabHQ/mihrab-methods/main/hijri.json';
+
+/** The authorities' Hijri month starts: kept when newer than what is in force. */
+async function syncHijri(fetchFn: typeof fetch, env: NodeJS.ProcessEnv): Promise<SyncEntry> {
+  try {
+    const res = await fetchFn(HIJRI_FEED_URL, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) return { authority: 'hijri', status: 'error', detail: `HTTP ${res.status}` };
+    const next = await compileHijriFeed(await res.json(), HIJRI_RULES);
+    if (!next) return { authority: 'hijri', status: 'rejected', detail: 'not a feed this version understands' };
+    const have = hijriTables(env);
+    if (Date.parse(next.updated) <= Date.parse(have.updated)) {
+      return { authority: 'hijri', status: 'current', detail: `up to date (${have.updated.slice(0, 10)})` };
+    }
+    writeCacheAtomic(hijriCachePath(env), next);
+    setHijriTables(next);
+    return { authority: 'hijri', status: 'updated', detail: `cached the calendars of ${next.updated.slice(0, 10)}` };
+  } catch (err) {
+    return { authority: 'hijri', status: 'error', detail: failureReason(err) };
+  }
 }
 
 export async function runSync(cfg: MihrabConfig, opts: SyncOptions): Promise<string> {
@@ -49,12 +74,8 @@ export async function runSync(cfg: MihrabConfig, opts: SyncOptions): Promise<str
     targets = [opts.authority];
   } else {
     const loc = await resolveLocation(cfg, env);
-    if (loc.kind !== 'authority') {
-      throw new Error(
-        'Configured location uses a fallback method, which has no correction list. Pass --authority <id> or --all.',
-      );
-    }
-    targets = [loc.authority];
+    // A calculation has no correction list; its Hijri calendar may still have news.
+    targets = loc.kind === 'authority' ? [loc.authority] : [];
   }
 
   const results: SyncEntry[] = [];
@@ -68,7 +89,7 @@ export async function runSync(cfg: MihrabConfig, opts: SyncOptions): Promise<str
         apply: true,
       });
       if (res.status === 'updated') {
-        writeCacheAtomic(cacheDir, authority, res.list);
+        writeCacheAtomic(path.join(cacheDir, `${authority}.json`), res.list);
         results.push({
           authority,
           status: 'updated',
@@ -107,6 +128,8 @@ export async function runSync(cfg: MihrabConfig, opts: SyncOptions): Promise<str
       });
     }
   }
+
+  results.push(await syncHijri(opts.fetchFn ?? fetch, env));
 
   if (opts.json) {
     return JSON.stringify(results, null, 2);

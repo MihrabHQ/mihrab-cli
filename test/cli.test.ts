@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 
 const BIN = path.resolve(process.cwd(), 'bin/mihrab.js');
 
@@ -66,5 +66,82 @@ describe('CLI end-to-end', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mihrab-cli-home-'));
+  after(() => fs.rmSync(home, { recursive: true, force: true }));
+  // Its own settings and cache, on a computer that is somewhere else entirely.
+  const env = { ...process.env, NO_COLOR: '1', XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, TZ: 'Pacific/Auckland' };
+  const run = (...args: string[]) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+  const ok = (...args: string[]) => {
+    const r = run(...args);
+    assert.equal(r.status, 0, `mihrab ${args.join(' ')}\n${r.stderr}`);
+    return r.stdout;
+  };
+  const refused = (...args: string[]) => {
+    const r = run(...args);
+    assert.notEqual(r.status, 0, `mihrab ${args.join(' ')} was taken`);
+    assert.match(r.stderr, /^mihrab: /);
+    assert.doesNotMatch(r.stderr, /\n\s+at /, 'a stack trace is not an answer');
+    return r.stderr;
+  };
+
+  it('runs every example in the README', () => {
+    ok('init', '--city', 'Stockholm');
+    const readme = fs.readFileSync('README.md', 'utf8').replace(/\r/g, '');
+    const examples = [...readme.matchAll(/^(mihrab(?: [^\n#>|]*)?)/gm)]
+      .map(m => m[1]!.trim())
+      .filter(line => /^mihrab( |$)/.test(line) && !/^mihrab (init$|watch|serve|sync|caldav)/.test(line));
+    assert.ok(examples.length >= 18, `${examples.length} examples`);
+    for (const line of examples) {
+      const args = [...line.slice(6).matchAll(/"([^"]*)"|(\S+)/g)].map(m => m[1] ?? m[2]!);
+      assert.ok(ok(...args).length > 0, line);
+    }
+  });
+
+  it('answers for another place once one is configured', () => {
+    ok('init', '--city', 'Stockholm');
+    assert.match(ok('--city', 'Oslo'), /^Oslo, Norway/);
+    assert.match(ok('--authority', 'diyanet'), /Diyanet/);
+    assert.match(ok('--method', 'mwl'), /^Stockholm, Sweden[^]*fallback/);
+  });
+
+  it('takes a longitude west of Greenwich, written either way', () => {
+    for (const args of [['--lat', '40.7128', '--lon', '-74.006'], ['--lat=40.7128', '--lon=-74.006']]) {
+      const day = JSON.parse(ok(...args, '--json'));
+      assert.equal(day.clock.zone, 'America/New_York');
+    }
+    assert.equal(JSON.parse(ok('--lat', '-33.92', '--lon', '18.42', '--json')).source.authority, 'mjc');
+  });
+
+  it('says what is wrong, in a line, and fails', () => {
+    assert.match(refused('--city', 'London'), /United Kingdom/);
+    assert.match(refused('--lat', '95', '--lon', '1'), /--lat/);
+    assert.match(refused('--asr', 'x'), /Asr/);
+    assert.match(refused('next', '--alarm', 'soon'), /--alarm/);
+    assert.match(refused('2026-02-30'), /2026-02-30/);
+    assert.match(refused('today', 'tomorrow'), /tomorrow/);
+    assert.match(refused('--nonsense'), /nonsense/);
+    assert.match(refused('--authority', 'atlantis'), /atlantis/);
+    assert.match(refused('--hijri', 'julian'), /Hijri/);
+  });
+
+  it('offers every option in the completions', () => {
+    for (const shell of ['bash', 'zsh', 'fish']) {
+      const out = ok('completions', shell);
+      for (const o of ['country', 'hijri', 'webhook-format', 'mqtt-prefix']) assert.ok(out.includes(o), `${shell}: ${o}`);
+    }
+  });
+
+  it('keeps counting where there is nothing to show a notification with', { skip: process.platform === 'win32' }, async () => {
+    const child = spawn(process.execPath, [BIN, 'watch', '--notify', '--city', 'Stockholm'], { env: { ...env, PATH: '/nowhere' } });
+    let out = '';
+    child.stdout.on('data', c => (out += c));
+    await new Promise(r => setTimeout(r, 2500));
+    assert.equal(child.exitCode, null);
+    child.kill('SIGTERM');
+    const code = await new Promise(r => child.on('exit', r));
+    assert.equal(code, 0);
+    assert.equal(out.match(/Stockholm, Sweden/g)?.length, 1, 'into a pipe, once and not every second');
   });
 });

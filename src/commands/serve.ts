@@ -1,7 +1,13 @@
 import http from 'node:http';
-import { PRAYER_KEYS, type AsrChoice, type Authority, type PrayerKey } from 'mihrab-methods/core';
-import type { ClockFormat, FallbackMethodId, MihrabConfig } from '../config.js';
-import { findRamadanSpan, hijriDateFor } from '../engine/hijri.js';
+import { PRAYER_KEYS, type Authority, type PrayerKey } from 'mihrab-methods/core';
+import {
+  coordinate,
+  overlayConfig,
+  parseAsr,
+  type FallbackMethodId,
+  type MihrabConfig,
+} from '../config.js';
+import { findRamadanSpan, hijriChoiceFor, hijriDateFor } from '../engine/hijri.js';
 import { buildHaState } from '../engine/haState.js';
 import { computeQibla } from '../engine/qibla.js';
 import { resolveLocation } from '../engine/resolver.js';
@@ -12,6 +18,8 @@ import {
   computeNextPrayer,
   computeNightThirds,
   computeRange,
+  currentNight,
+  eventsAround,
   formatDuration,
   formatTimeDisplay,
   isValidIsoDate,
@@ -27,7 +35,8 @@ import { runCaldavSync, sendNextcloudTalkMessage } from './nextcloud.js';
 import { parsePrayersArg } from './range.js';
 import { handleSubsonicRequest, type SubsonicOptions } from './subsonic.js';
 import { runSync } from './sync.js';
-import { findReachedPrayer } from './watch.js';
+import { alreadyReached, findReachedPrayer, reachedMessage } from './watch.js';
+import { failureReason, sendPrayerWebhook, webhookFormatFor, type DeliveryFailure } from './webhook.js';
 
 export interface ServeOptions {
   host: string;
@@ -36,6 +45,7 @@ export interface ServeOptions {
   baseUrl?: string;
   cors: boolean;
   webhookUrl?: string;
+  webhookFormat?: string;
   beforeMinutes?: number;
   prayers?: readonly PrayerKey[];
   autoSync?: boolean;
@@ -48,42 +58,13 @@ export interface ServeOptions {
   caldavUrl?: string;
   caldavUser?: string;
   caldavPass?: string;
+  /** For the events CalDAV sync writes. */
+  alarmMinutes?: number;
+  durationMinutes?: number;
+  busy?: boolean;
   subsonic?: SubsonicOptions;
   version: string;
   now?: () => Date;
-}
-
-export interface WebhookPayload {
-  event: 'prayer';
-  title: string;
-  prayer: PrayerKey;
-  label: string;
-  time: string;
-  date: string;
-  place: string;
-  authority: Authority | null;
-  beforeMinutes: number;
-  message: string;
-}
-
-export async function sendPrayerWebhook(
-  url: string,
-  payload: WebhookPayload,
-  fetchFn: typeof fetch = fetch,
-): Promise<boolean> {
-  try {
-    const res = await fetchFn(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Title': `${payload.title} — ${payload.label}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 export function resolvePublicBaseUrl(
@@ -107,50 +88,37 @@ export function resolvePublicBaseUrl(
 }
 
 function applyQueryOverrides(base: MihrabConfig, params: URLSearchParams): MihrabConfig {
-  const cfg: MihrabConfig = { ...base };
-  const city = params.get('city');
-  const placeId = params.get('placeId') ?? params.get('place');
-  const lat = params.get('lat');
-  const lon = params.get('lon');
-  const authority = params.get('authority');
-  const method = params.get('method');
-  const asr = params.get('asr');
-  const clock = params.get('clock');
-  const tz = params.get('tz');
-
-  if (placeId) {
-    cfg.placeId = placeId;
-  } else if (lat !== null && lon !== null) {
-    const latNum = Number(lat);
-    const lonNum = Number(lon);
-    if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) {
-      throw new Error('Invalid lat/lon query parameters.');
-    }
-    cfg.lat = latNum;
-    cfg.lon = lonNum;
-    delete cfg.placeId;
-    if (!authority) delete cfg.authority;
-    if (city) cfg.city = city;
-    else delete cfg.city;
-  } else if (city) {
-    cfg.city = city;
-    delete cfg.placeId;
-    delete cfg.lat;
-    delete cfg.lon;
+  const over: Partial<MihrabConfig> = {};
+  const get = (...names: string[]) => names.map(n => params.get(n)).find(v => v !== null && v !== '') ?? undefined;
+  const lat = get('lat');
+  const lon = get('lon');
+  over.placeId = get('placeId', 'place');
+  over.city = get('city');
+  over.country = get('country');
+  if (lat !== undefined) over.lat = coordinate(lat, 90, 'lat');
+  if (lon !== undefined) over.lon = coordinate(lon, 180, 'lon');
+  over.tz = get('tz');
+  over.authority = get('authority')?.toLowerCase() as Authority | undefined;
+  over.method = get('method')?.toLowerCase() as FallbackMethodId | undefined;
+  over.hijri = get('hijri');
+  const asr = get('asr')?.toLowerCase();
+  if (asr !== undefined) over.asr = parseAsr(asr);
+  const clock = get('clock');
+  if (clock !== undefined) {
+    if (clock !== '12h' && clock !== '24h') throw new Error(`Invalid clock "${clock}". Expected 12h or 24h.`);
+    over.clock = clock;
   }
+  return overlayConfig(base, over);
+}
 
-  if (authority) cfg.authority = authority.toLowerCase() as Authority;
-  if (method) {
-    cfg.method = method.toLowerCase() as FallbackMethodId;
-    if (!authority) delete cfg.authority;
+/** A form's fields. A player's are a few hundred bytes; anything past 16 KB is not one. */
+async function readForm(req: http.IncomingMessage): Promise<URLSearchParams> {
+  let body = '';
+  for await (const chunk of req) {
+    body += String(chunk);
+    if (body.length > 16_384) throw new Error('Request too large.');
   }
-  if (asr === 'shafi' || asr === 'shafii') cfg.asr = 'shafii' as AsrChoice;
-  else if (asr === 'hanafi') cfg.asr = 'hanafi' as AsrChoice;
-  else if (asr === 'printed') cfg.asr = 'printed' as AsrChoice;
-  if (clock === '12h' || clock === '24h') cfg.clock = clock as ClockFormat;
-  if (tz) cfg.tz = tz;
-
-  return cfg;
+  return new URLSearchParams(body);
 }
 
 function send(
@@ -181,7 +149,9 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
       send(res, 204, 'text/plain; charset=utf-8', '', corsHeaders);
       return;
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
+    // Subsonic players may send their parameters as a form (OpenSubsonic's `formPost`).
+    const formPost = req.method === 'POST' && (req.url ?? '').startsWith('/rest/') && opts.subsonic?.enabled === true;
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !formPost) {
       send(res, 405, 'application/json; charset=utf-8', JSON.stringify({ error: 'Method not allowed' }), corsHeaders);
       return;
     }
@@ -191,6 +161,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
       const url = new URL(req.url || '/', 'http://localhost');
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
       const params = url.searchParams;
+      if (formPost) for (const [k, v] of await readForm(req)) params.append(k, v);
 
       if (pathname.startsWith('/rest/')) {
         await handleSubsonicRequest(
@@ -231,9 +202,9 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
 
       if (pathname === '/') {
         const day = computeDay(loc, todayIso, cfg.asr);
-        const hijri = hijriDateFor(day.date, cfg.hijriOffset ?? 0);
+        const hijri = hijriDateFor(day.date, hijriChoiceFor(loc, cfg));
         const nextInfo = day.times ? computeNextPrayer(loc, cfg.asr, now) : null;
-        const night = computeNightThirds(loc, day, cfg.asr);
+        const night = currentNight(loc, cfg.asr, now);
         const qibla = computeQibla(day.lat, day.lon);
         const html = formatHtmlDashboard({
           title,
@@ -256,7 +227,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           return;
         }
         const day = computeDay(loc, dateParam, cfg.asr);
-        const hijri = hijriDateFor(day.date, cfg.hijriOffset ?? 0);
+        const hijri = hijriDateFor(day.date, hijriChoiceFor(loc, cfg));
         const night = computeNightThirds(loc, day, cfg.asr);
         const nextInfo = dateParam === todayIso && day.times ? computeNextPrayer(loc, cfg.asr, now) : null;
         send(
@@ -267,7 +238,16 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
             title,
             date: day.date,
             hijri: hijri?.formatted ?? null,
-            place: { name: day.placeName, id: day.placeId, lat: day.lat, lon: day.lon },
+            hijriCalendar: hijri ? { name: hijri.calendarName, predicted: !hijri.printed } : null,
+            place: {
+              name: day.placeName,
+              id: day.placeId,
+              country: day.country,
+              lat: day.lat,
+              lon: day.lon,
+              ...(day.distanceKm !== undefined ? { distanceKm: Math.round(day.distanceKm * 10) / 10 } : {}),
+            },
+            ...(day.note ? { note: day.note } : {}),
             source: {
               kind: day.sourceKind,
               authority: day.authority,
@@ -305,6 +285,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
                   currentLabel: nextInfo.current ? PRAYER_LABELS[nextInfo.current] : null,
                   printed: formatTimeDisplay(nextInfo.nextTime.printed, clock),
                   iso: nextInfo.nextTime.instant.toISOString(),
+                  date: nextInfo.nextDate,
                   minutesUntil: nextInfo.minutesUntil,
                 }
               : null,
@@ -334,6 +315,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
             in: formatDuration(info.msUntil),
             prev: info.prev,
             place: info.today.placeName,
+            country: info.today.country,
             authority: info.today.authority,
             fallbackMethod: info.today.fallbackMethod,
             status: info.today.status,
@@ -398,7 +380,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           send(res, 400, 'application/json; charset=utf-8', JSON.stringify({ error: `Invalid year "${yearParam}"` }), corsHeaders);
           return;
         }
-        const span = findRamadanSpan(yearNum, todayIso, cfg.hijriOffset ?? 0);
+        const span = findRamadanSpan(yearNum, todayIso, hijriChoiceFor(loc, cfg));
         const days = computeRange(loc, span.from, span.to, cfg.asr);
         send(
           res,
@@ -410,6 +392,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
             from: span.from,
             to: span.to,
             daysCount: span.days,
+            hijriCalendar: { name: span.calendarName, predicted: !span.printed },
             place: days[0]?.placeName ?? null,
             days: days.map((d, i) => ({
               ramadanDay: i + 1,
@@ -469,7 +452,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           title,
           clock,
           baseUrl: publicBaseUrl,
-          hijriOffset: cfg.hijriOffset ?? 0,
+          hijri: hijriChoiceFor(loc, cfg),
           now,
         });
         send(res, 200, 'application/rss+xml; charset=utf-8', xml, corsHeaders);
@@ -510,11 +493,35 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
   });
 }
 
+export function isLoopback(host: string): boolean {
+  return host === 'localhost' || host === '::1' || /^127\./.test(host);
+}
+
+/** One line on stderr for a delivery that failed, and one when they get through again. Silence hid every failure. */
+function deliveryLog(name: string): (result: DeliveryFailure) => void {
+  let failing = false;
+  return why => {
+    if (why !== null) process.stderr.write(`mihrab ${name}: not delivered: ${why}\n`);
+    else if (failing) process.stderr.write(`mihrab ${name}: delivered again\n`);
+    failing = why !== null;
+  };
+}
+
 export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promise<void> {
   // Validate default location up front so misconfiguration fails immediately at startup.
   const loc = await resolveLocation(baseCfg);
   const placeName = loc.kind === 'authority' ? loc.place.name : loc.placeName;
   const title = opts.title || 'Mihrab';
+  hijriChoiceFor(loc, baseCfg);
+  const webhookFormat = opts.webhookUrl ? webhookFormatFor(opts.webhookUrl, opts.webhookFormat) : 'json';
+  if (Boolean(opts.talkUrl) !== Boolean(opts.talkSecret)) {
+    throw new Error('Nextcloud Talk alerts need both --talk-url and --talk-secret.');
+  }
+  if (opts.subsonic?.enabled && !opts.subsonic.password && !isLoopback(opts.host)) {
+    throw new Error(
+      `--subsonic on ${opts.host} is open to everyone who can reach it. Set --subsonic-pass (or MIHRAB_SUBSONIC_PASS), or serve on 127.0.0.1.`,
+    );
+  }
   const server = createMihrabServer(baseCfg, opts);
   const timers: NodeJS.Timeout[] = [];
 
@@ -529,7 +536,7 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
           `  Calendar:   ${shownBase}/calendar.ics\n` +
           `  RSS feed:   ${shownBase}/feed.xml\n` +
           `  Prometheus: ${shownBase}/metrics\n` +
-          (opts.webhookUrl ? `  Webhook:    enabled (${opts.beforeMinutes ? `${opts.beforeMinutes}m before` : 'at prayer time'})\n` : '') +
+          (opts.webhookUrl ? `  Webhook:    enabled as ${webhookFormat} (${opts.beforeMinutes ? `${opts.beforeMinutes}m before` : 'at prayer time'})\n` : '') +
           (opts.talkUrl && opts.talkSecret ? `  NC Talk:    enabled (${opts.beforeMinutes ? `${opts.beforeMinutes}m before` : 'at prayer time'})\n` : '') +
           (opts.caldavUrl && opts.caldavUser && opts.caldavPass ? `  CalDAV:     enabled (weekly sync to Nextcloud Calendar)\n` : '') +
           (opts.mqttUrl ? `  MQTT:       enabled (Home Assistant auto-discovery)\n` : '') +
@@ -558,52 +565,44 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
   if (opts.webhookUrl || hasTalk) {
     const webhookUrl = opts.webhookUrl;
     const beforeMinutes = Math.max(0, opts.beforeMinutes ?? 0);
-    const beforeMs = beforeMinutes * 60_000;
-    const fired = new Set<string>();
-    const startNow = new Date();
-    const initial = computeNextPrayer(loc, baseCfg.asr, startNow);
-    if (initial.today.times) {
-      for (const k of PRAYER_KEYS) {
-        if (initial.today.times[k].instant.getTime() - beforeMs <= startNow.getTime()) {
-          fired.add(`${initial.today.date}:${k}:${beforeMinutes}`);
-        }
-      }
-    }
+    const logWebhook = deliveryLog('webhook');
+    const logTalk = deliveryLog('talk');
+    const start = new Date();
+    const fired = alreadyReached(eventsAround(loc, baseCfg.asr, start), start.getTime(), beforeMinutes);
     const hookTimer = setInterval(() => {
       const now = new Date();
-      const todayIso = todayForLocation(loc, now);
-      const day = computeDay(loc, todayIso, baseCfg.asr);
-      const reached = findReachedPrayer(day, now.getTime(), fired, {
+      const reached = findReachedPrayer(eventsAround(loc, baseCfg.asr, now), now.getTime(), fired, {
         beforeMinutes,
         prayers: opts.prayers,
       });
-      if (reached) {
-        const label = PRAYER_LABELS[reached.key];
-        const message =
-          beforeMinutes > 0
-            ? `${label} in ${beforeMinutes} min (${reached.printed}) in ${day.placeName}`
-            : `${label} time (${reached.printed}) in ${day.placeName}`;
-        if (webhookUrl) {
-          void sendPrayerWebhook(webhookUrl, {
+      if (!reached) return;
+      const label = PRAYER_LABELS[reached.key];
+      const printed = formatTimeDisplay(reached.printed, baseCfg.clock ?? '24h');
+      const message = reachedMessage(label, printed, placeName, beforeMinutes);
+      if (webhookUrl) {
+        void sendPrayerWebhook(
+          webhookUrl,
+          {
             event: 'prayer',
             title,
             prayer: reached.key,
             label,
             time: reached.printed,
-            date: day.date,
-            place: day.placeName,
-            authority: day.authority,
+            date: reached.date,
+            place: placeName,
+            authority: loc.kind === 'authority' ? loc.authority : null,
             beforeMinutes,
             message,
-          });
-        }
-        if (opts.talkUrl && opts.talkSecret) {
-          void sendNextcloudTalkMessage({
-            url: opts.talkUrl,
-            secret: opts.talkSecret,
-            message: `${title}: ${message}`,
-          });
-        }
+          },
+          { format: webhookFormat },
+        ).then(logWebhook);
+      }
+      if (opts.talkUrl && opts.talkSecret) {
+        void sendNextcloudTalkMessage({
+          url: opts.talkUrl,
+          secret: opts.talkSecret,
+          message: `${title}: ${message}`,
+        }).then(logTalk);
       }
     }, 10_000);
     timers.push(hookTimer);
@@ -618,11 +617,19 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
         password: opts.caldavPass!,
         days: 30,
         prayers: opts.prayers,
+        alarmMinutes: opts.alarmMinutes,
+        durationMinutes: opts.durationMinutes,
+        busy: opts.busy,
         json: false,
         style: createStyle(false),
-      }).catch(() => {
-        /* non-fatal if CalDAV server is temporarily unreachable */
-      });
+      }).then(
+        ({ result }) => {
+          if (result.failed > 0) {
+            process.stderr.write(`mihrab caldav: ${result.failed} of ${result.total} events not uploaded: ${result.error}\n`);
+          }
+        },
+        (err: unknown) => process.stderr.write(`mihrab caldav: ${failureReason(err)}\n`),
+      );
     };
     runBgCaldav();
     const weekMs = 7 * 24 * 60 * 60 * 1000;
@@ -630,11 +637,11 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
   }
 
   // Optional opt-in periodic correction list sync (strictly off by default).
-  if (opts.autoSync && loc.kind === 'authority') {
+  if (opts.autoSync) {
     const runBgSync = () => {
       void runSync(baseCfg, {
         all: false,
-        authority: loc.authority,
+        authority: loc.kind === 'authority' ? loc.authority : undefined,
         json: false,
         style: createStyle(false),
       }).catch(() => {
@@ -648,6 +655,8 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
 
   await new Promise<void>(resolve => {
     const shutdown = () => {
+      // A dashboard or a player keeps its connection open, and the server would wait for it.
+      server.closeAllConnections();
       for (const t of timers) clearInterval(t);
       const finish = () => server.close(() => resolve());
       if (mqttStop) {

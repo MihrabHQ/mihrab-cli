@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
-import type { AsrChoice, Authority } from 'mihrab-methods/core';
+import type { Authority } from 'mihrab-methods/core';
 import { runCompletions } from './commands/completions.js';
 import { runInit } from './commands/init.js';
 import { runNext } from './commands/next.js';
@@ -20,9 +20,11 @@ import { runSync } from './commands/sync.js';
 import { runToday } from './commands/today.js';
 import { runWatch } from './commands/watch.js';
 import {
+  coordinate,
   getCacheDir,
   getConfigPath,
   mergeConfig,
+  parseAsr,
   parseEnvConfig,
   readConfig,
   type ClockFormat,
@@ -30,16 +32,8 @@ import {
   type MihrabConfig,
 } from './config.js';
 import { createStyle, shouldUseColor } from './format/ansi.js';
-
-function readPackageVersion(): string {
-  try {
-    const pkgUrl = new URL('../../package.json', import.meta.url);
-    const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf8')) as { version?: string };
-    return pkg.version ?? '0.0.0';
-  } catch {
-    return '0.0.0';
-  }
-}
+import { OPTIONS, joinNegativeValues } from './options.js';
+import { VERSION } from './version.js';
 
 export function helpText(): string {
   return `mihrab — offline-first Islamic prayer times CLI (powered by mihrab-methods)
@@ -59,17 +53,20 @@ Usage:
   mihrab config [--json]
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
-  mihrab sync [--authority <id> | --all]
+  mihrab sync [--authority <id> | --all]          (newer corrections and Hijri months)
   mihrab completions <bash | zsh | fish>
 
 Location & calculation options:
-  --city <name>        Match a bundled place by name
+  --city <name>        A listed place by name ("London, GB" where there are several)
+  --country <code>     Which country's city of that name (GB, US, …)
   --place-id <id>      Exact place id (e.g. sweden:stockholm)
   --lat <deg>          Latitude in decimal degrees
   --lon <deg>          Longitude in decimal degrees
   --authority <id>     Certified authority (sweden, diyanet, saudi, norway, …)
   --method <id>        Explicit adhan fallback (mwl, isna, egyptian, karachi, …)
+  --tz <zone>          Time zone for --method (default: the zone at the place)
   --asr <choice>       Asr juristic choice: printed, shafii, hanafi
+  --hijri <calendar>   Hijri calendar: auto (the prayer source's own), ummalqura, mabims, …
   --12h / --24h        Clock format (default: 24h)
   --night              Include Islamic midnight and last third of the night
   --extra              Include authority extra columns (e.g. Tehran sunset/midnight)
@@ -82,7 +79,7 @@ Output & scripting options:
   --alarm <minutes>    Reminder minutes before prayer in .ics
   --duration <minutes> Event duration in .ics (default: 15)
   --busy               Mark .ics events as opaque/busy (blocks work calendars)
-  --before <minutes>   Trigger watch hook/notification N minutes before prayer
+  --before <minutes>   Alert N minutes before each prayer (watch, serve)
   --prayers <list>     Comma-separated prayers for .ics / watch (default: fajr,dhuhr,asr,maghrib,isha)
   --waybar             Waybar JSON payload (next)
   --tmux / --polybar   Compact single-line status format (next)
@@ -93,7 +90,8 @@ Output & scripting options:
   --title <name>       Personal title for serve dashboard/RSS (or MIHRAB_TITLE)
   --base-url <url>     Public URL behind a reverse proxy (or MIHRAB_BASE_URL)
   --cors               Enable Access-Control-Allow-Origin: * on serve
-  --webhook <url>      POST JSON alert at prayer time on serve (or MIHRAB_WEBHOOK_URL)
+  --webhook <url>      POST an alert at prayer time on serve (or MIHRAB_WEBHOOK_URL)
+  --webhook-format <f> json or ntfy (default: ntfy for an ntfy address, else json)
   --mqtt <url>         Publish Home Assistant MQTT auto-discovery sensors (or MIHRAB_MQTT_URL)
   --mqtt-user <user>   MQTT username (or MIHRAB_MQTT_USER)
   --mqtt-pass <pass>   MQTT password (or MIHRAB_MQTT_PASS)
@@ -115,77 +113,24 @@ Output & scripting options:
   -v, --version        Show version`;
 }
 
-function parseAsr(raw?: string): AsrChoice | undefined {
-  if (!raw) return undefined;
-  const v = raw.toLowerCase();
-  if (v === 'shafi' || v === 'shafii') return 'shafii';
-  if (v === 'hanafi') return 'hanafi';
-  if (v === 'printed') return 'printed';
-  throw new Error(`Invalid --asr value "${raw}". Expected printed, shafii, or hanafi.`);
+/** A whole number of minutes or days given to an option, or undefined when it was not given. */
+function wholeNumber(raw: string | undefined, name: string, min: number, max: number): number | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(`Invalid ${name} "${raw}". Expected a whole number from ${min} to ${max}.`);
+  }
+  return n;
 }
+
+const flag = (value: string | undefined): boolean => value === '1' || value === 'true';
 
 export async function main(argv: string[]): Promise<number> {
   const parsed = parseArgs({
-    args: argv,
+    args: joinNegativeValues(argv),
     allowPositionals: true,
     strict: true,
-    options: {
-      city: { type: 'string' },
-      'place-id': { type: 'string' },
-      lat: { type: 'string' },
-      lon: { type: 'string' },
-      tz: { type: 'string' },
-      authority: { type: 'string' },
-      method: { type: 'string' },
-      asr: { type: 'string' },
-      '12h': { type: 'boolean', default: false },
-      '24h': { type: 'boolean', default: false },
-      json: { type: 'boolean', default: false },
-      plain: { type: 'boolean', default: false },
-      csv: { type: 'boolean', default: false },
-      ics: { type: 'boolean', default: false },
-      alarm: { type: 'string' },
-      duration: { type: 'string' },
-      busy: { type: 'boolean', default: false },
-      before: { type: 'string' },
-      prayers: { type: 'string' },
-      night: { type: 'boolean', default: false },
-      extra: { type: 'boolean', default: false },
-      waybar: { type: 'boolean', default: false },
-      tmux: { type: 'boolean', default: false },
-      polybar: { type: 'boolean', default: false },
-      format: { type: 'string' },
-      'on-prayer': { type: 'string' },
-      notify: { type: 'boolean', default: false },
-      host: { type: 'string' },
-      port: { type: 'string' },
-      title: { type: 'string' },
-      'base-url': { type: 'string' },
-      cors: { type: 'boolean', default: false },
-      webhook: { type: 'string' },
-      mqtt: { type: 'string' },
-      'mqtt-user': { type: 'string' },
-      'mqtt-pass': { type: 'string' },
-      'mqtt-prefix': { type: 'string' },
-      'talk-url': { type: 'string' },
-      'talk-secret': { type: 'string' },
-      'caldav-url': { type: 'string' },
-      'caldav-user': { type: 'string' },
-      'caldav-pass': { type: 'string' },
-      days: { type: 'string' },
-      subsonic: { type: 'boolean', default: false },
-      'subsonic-user': { type: 'string' },
-      'subsonic-pass': { type: 'string' },
-      'quran-dir': { type: 'string' },
-      surahs: { type: 'string' },
-      'auto-sync': { type: 'boolean', default: false },
-      all: { type: 'boolean', default: false },
-      limit: { type: 'string' },
-      'no-color': { type: 'boolean', default: false },
-      config: { type: 'string' },
-      help: { type: 'boolean', short: 'h', default: false },
-      version: { type: 'boolean', short: 'v', default: false },
-    },
+    options: OPTIONS,
   });
 
   const v = parsed.values;
@@ -194,7 +139,7 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (v.version) {
-    process.stdout.write(`${readPackageVersion()}\n`);
+    process.stdout.write(`${VERSION}\n`);
     return 0;
   }
 
@@ -204,25 +149,23 @@ export async function main(argv: string[]): Promise<number> {
   const flagCfg: Partial<MihrabConfig> = {};
   if (v.city !== undefined) flagCfg.city = v.city;
   if (v['place-id'] !== undefined) flagCfg.placeId = v['place-id'];
-  if (v.lat !== undefined) {
-    const n = Number(v.lat);
-    if (!Number.isFinite(n) || n < -90 || n > 90) throw new Error(`Invalid --lat "${v.lat}".`);
-    flagCfg.lat = n;
-  }
-  if (v.lon !== undefined) {
-    const n = Number(v.lon);
-    if (!Number.isFinite(n) || n < -180 || n > 180) throw new Error(`Invalid --lon "${v.lon}".`);
-    flagCfg.lon = n;
-  }
+  if (v.country !== undefined) flagCfg.country = v.country;
+  if (v.lat !== undefined) flagCfg.lat = coordinate(v.lat, 90, '--lat');
+  if (v.lon !== undefined) flagCfg.lon = coordinate(v.lon, 180, '--lon');
   if (v.tz !== undefined) flagCfg.tz = v.tz;
   if (v.authority !== undefined) flagCfg.authority = v.authority.toLowerCase() as Authority;
   if (v.method !== undefined) flagCfg.method = v.method.toLowerCase() as FallbackMethodId;
-  const asr = parseAsr(v.asr);
-  if (asr) flagCfg.asr = asr;
+  if (v.asr !== undefined) flagCfg.asr = parseAsr(v.asr);
+  if (v.hijri !== undefined) flagCfg.hijri = v.hijri.toLowerCase();
   if (v['12h']) flagCfg.clock = '12h' as ClockFormat;
   else if (v['24h']) flagCfg.clock = '24h' as ClockFormat;
 
   const [cmd, arg1, arg2] = parsed.positionals;
+  const day = 24 * 60;
+  const alarmMinutes = wholeNumber(v.alarm ?? process.env.MIHRAB_ALARM, '--alarm', 0, day);
+  const durationMinutes = wholeNumber(v.duration ?? process.env.MIHRAB_DURATION, '--duration', 1, day);
+  const beforeMinutes = wholeNumber(v.before ?? process.env.MIHRAB_BEFORE, '--before', 0, 6 * 60);
+  const days = wholeNumber(v.days, '--days', 1, 365);
 
   if (cmd === 'completions') {
     process.stdout.write(`${runCompletions(arg1)}\n`);
@@ -270,11 +213,12 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'places') {
-    const limit = v.limit ? Number(v.limit) : undefined;
+    const limit = wholeNumber(v.limit, '--limit', 1, 100_000);
     const out = await runPlaces({
       query: arg1,
       authority: v.authority?.toLowerCase(),
-      limit: limit && Number.isFinite(limit) ? limit : undefined,
+      limit,
+      country: v.country,
       json: Boolean(v.json),
       style,
     });
@@ -286,6 +230,9 @@ export async function main(argv: string[]): Promise<number> {
     process.stdout.write(`${out}\n`);
     return 0;
   }
+
+  const [today, extraArg] = [cmd ?? 'today', cmd === 'month' || cmd === 'ramadan' ? arg2 : arg1];
+  if (extraArg !== undefined) throw new Error(`Unexpected argument "${extraArg}" after "${today}".`);
 
   const fileCfg = readConfig(configPath);
   const envCfg = parseEnvConfig();
@@ -329,14 +276,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'week' || cmd === 'month') {
-    const alarmMinutes = v.alarm !== undefined ? Number(v.alarm) : undefined;
-    if (alarmMinutes !== undefined && (!Number.isFinite(alarmMinutes) || alarmMinutes < 0)) {
-      throw new Error(`Invalid --alarm "${v.alarm}".`);
-    }
-    const durationMinutes = v.duration !== undefined ? Number(v.duration) : undefined;
-    if (durationMinutes !== undefined && (!Number.isFinite(durationMinutes) || durationMinutes <= 0)) {
-      throw new Error(`Invalid --duration "${v.duration}".`);
-    }
     const out = await runRange(cfg, {
       kind: cmd,
       monthArg: cmd === 'month' ? arg1 : undefined,
@@ -354,14 +293,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'ramadan') {
-    const alarmMinutes = v.alarm !== undefined ? Number(v.alarm) : undefined;
-    if (alarmMinutes !== undefined && (!Number.isFinite(alarmMinutes) || alarmMinutes < 0)) {
-      throw new Error(`Invalid --alarm "${v.alarm}".`);
-    }
-    const durationMinutes = v.duration !== undefined ? Number(v.duration) : undefined;
-    if (durationMinutes !== undefined && (!Number.isFinite(durationMinutes) || durationMinutes <= 0)) {
-      throw new Error(`Invalid --duration "${v.duration}".`);
-    }
     const out = await runRamadan(cfg, {
       yearArg: arg1,
       json: Boolean(v.json),
@@ -388,10 +319,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'watch') {
-    const beforeMinutes = v.before !== undefined ? Number(v.before) : undefined;
-    if (beforeMinutes !== undefined && (!Number.isFinite(beforeMinutes) || beforeMinutes < 0)) {
-      throw new Error(`Invalid --before "${v.before}".`);
-    }
     await runWatch(cfg, {
       onPrayer: v['on-prayer'],
       notify: Boolean(v.notify),
@@ -411,19 +338,18 @@ export async function main(argv: string[]): Promise<number> {
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Error(`Invalid --port "${portRaw}". Expected 1..65535.`);
     }
-    const beforeRaw = v.before ?? process.env.MIHRAB_BEFORE;
-    const beforeMinutes = beforeRaw !== undefined ? Number(beforeRaw) : undefined;
-    if (beforeMinutes !== undefined && (!Number.isFinite(beforeMinutes) || beforeMinutes < 0)) {
-      throw new Error(`Invalid --before "${beforeRaw}".`);
-    }
     const prayersRaw = v.prayers ?? process.env.MIHRAB_PRAYERS;
     await runServe(cfg, {
       host,
       port,
       title: v.title ?? process.env.MIHRAB_TITLE,
       baseUrl: v['base-url'] ?? process.env.MIHRAB_BASE_URL,
-      cors: Boolean(v.cors) || process.env.MIHRAB_CORS === '1' || process.env.MIHRAB_CORS === 'true',
+      cors: Boolean(v.cors) || flag(process.env.MIHRAB_CORS),
       webhookUrl: v.webhook ?? process.env.MIHRAB_WEBHOOK_URL,
+      webhookFormat: v['webhook-format'] ?? process.env.MIHRAB_WEBHOOK_FORMAT,
+      alarmMinutes,
+      durationMinutes,
+      busy: Boolean(v.busy) || flag(process.env.MIHRAB_BUSY),
       mqttUrl: v.mqtt ?? process.env.MIHRAB_MQTT_URL,
       mqttUser: v['mqtt-user'] ?? process.env.MIHRAB_MQTT_USER,
       mqttPass: v['mqtt-pass'] ?? process.env.MIHRAB_MQTT_PASS,
@@ -434,27 +360,21 @@ export async function main(argv: string[]): Promise<number> {
       caldavUser: v['caldav-user'] ?? process.env.MIHRAB_CALDAV_USER,
       caldavPass: v['caldav-pass'] ?? process.env.MIHRAB_CALDAV_PASS,
       subsonic: {
-        enabled: Boolean(v.subsonic) || process.env.MIHRAB_SUBSONIC === '1' || process.env.MIHRAB_SUBSONIC === 'true',
+        enabled: Boolean(v.subsonic) || flag(process.env.MIHRAB_SUBSONIC),
         username: v['subsonic-user'] ?? process.env.MIHRAB_SUBSONIC_USER,
         password: v['subsonic-pass'] ?? process.env.MIHRAB_SUBSONIC_PASS,
         quranDir: v['quran-dir'] ?? process.env.MIHRAB_QURAN_DIR,
       },
       beforeMinutes,
       prayers: prayersRaw ? parsePrayersArg(prayersRaw) : undefined,
-      autoSync: Boolean(v['auto-sync']) || process.env.MIHRAB_AUTO_SYNC === '1' || process.env.MIHRAB_AUTO_SYNC === 'true',
-      version: readPackageVersion(),
+      autoSync: Boolean(v['auto-sync']) || flag(process.env.MIHRAB_AUTO_SYNC),
+      version: VERSION,
     });
     return 0;
   }
 
   if (cmd === 'caldav-sync') {
-    const days = v.days !== undefined ? Number(v.days) : undefined;
-    if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 365)) {
-      throw new Error(`Invalid --days "${v.days}". Expected 1..365.`);
-    }
-    const alarmMinutes = v.alarm !== undefined ? Number(v.alarm) : undefined;
-    const durationMinutes = v.duration !== undefined ? Number(v.duration) : undefined;
-    const { output } = await runCaldavSync(cfg, {
+    const { output, result } = await runCaldavSync(cfg, {
       url: v['caldav-url'] ?? process.env.MIHRAB_CALDAV_URL ?? '',
       username: v['caldav-user'] ?? process.env.MIHRAB_CALDAV_USER ?? '',
       password: v['caldav-pass'] ?? process.env.MIHRAB_CALDAV_PASS ?? '',
@@ -467,7 +387,7 @@ export async function main(argv: string[]): Promise<number> {
       style,
     });
     process.stdout.write(`${output}\n`);
-    return 0;
+    return result.failed > 0 ? 1 : 0;
   }
 
   if (cmd === 'sync') {

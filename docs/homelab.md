@@ -16,11 +16,12 @@ services:
       - "3847:3847"
     environment:
       MIHRAB_CITY: Stockholm
-      MIHRAB_AUTHORITY: sweden
+      # Where several cities share the name: MIHRAB_COUNTRY: GB
+      # Or any point: MIHRAB_LAT and MIHRAB_LON
       MIHRAB_TITLE: Mihrab Home
       # Optional: public URL when behind Caddy / Traefik
       # MIHRAB_BASE_URL: https://prayers.home.lan
-      # Optional: push prayer-time alerts to ntfy / Gotify / Home Assistant
+      # Optional: push prayer-time alerts to ntfy, Home Assistant or a script
       # MIHRAB_WEBHOOK_URL: https://ntfy.home.lan/prayers
       # MIHRAB_BEFORE: "10"
       # MIHRAB_PRAYERS: fajr,dhuhr,asr,maghrib,isha
@@ -48,7 +49,7 @@ Pass `--mqtt mqtt://your-broker:1883` (or set `MIHRAB_MQTT_URL`, `MIHRAB_MQTT_US
 - Binary sensors: `Ramadan`, `Friday`, `Last Third of Night Active`, `Timetable Certified`
 
 ### Option B: Home Assistant OS (HAOS) Add-on
-Add `https://github.com/MihrabHQ/mihrab-cli` under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, install **Mihrab Prayer Times**, and configure your city, authority, and MQTT broker in the UI.
+Add `https://github.com/MihrabHQ/mihrab-cli` under **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, install **Mihrab Prayer Times**, and start it. It uses the location set in Home Assistant and its Mosquitto broker; both can be changed in the **Configuration** tab.
 
 ### Option C: REST `timestamp` Sensors (`configuration.yaml`)
 `GET /api/ha` returns a flat JSON object of ISO-8601 timestamps plus `is_ramadan`, `ramadan_day`, `is_friday`, `in_last_third`, and Hijri fields so a single REST poll creates all prayer sensors with `device_class: timestamp`:
@@ -177,9 +178,13 @@ http://mihrab:3847/calendar.ics?days=30&alarm=10
       title: Mihrab
 ```
 
-## 6. Push Notifications (`ntfy.sh` / Home Assistant Webhook)
+## 6. Push Notifications (ntfy / Home Assistant Webhook)
 
-Set `MIHRAB_WEBHOOK_URL` (or pass `--webhook <url>`). At each prayer (or `--before N` minutes earlier), `mihrab serve` sends a `POST` request with `Content-Type: application/json` and `X-Title: <title> — <prayer>`:
+Set `MIHRAB_WEBHOOK_URL` (or pass `--webhook <url>`). At each prayer (or `--before N` minutes earlier), `mihrab serve` sends a `POST` request.
+
+To an address with `ntfy` in its host name, it is a message with a title, as ntfy shows it. For an ntfy server under another name, set `MIHRAB_WEBHOOK_FORMAT=ntfy` (`--webhook-format ntfy`).
+
+To any other address, it is JSON, with the title also in `X-Title`:
 
 ```json
 {
@@ -196,6 +201,8 @@ Set `MIHRAB_WEBHOOK_URL` (or pass `--webhook <url>`). At each prayer (or `--befo
 }
 ```
 
+An alert that is not delivered is written to the log with the reason (`docker logs mihrab`).
+
 ## 7. Reverse Proxy (Caddy / Traefik)
 
 ### Caddy
@@ -208,7 +215,7 @@ prayers.home.lan {
 
 ## 8. Quran Tilawah via Subsonic / OpenSubsonic API (`--subsonic`)
 
-Enable `--subsonic` (or `MIHRAB_SUBSONIC=1` + `MIHRAB_SUBSONIC_USER` / `MIHRAB_SUBSONIC_PASS`) on `mihrab serve` to stream complete 114-surah recitations in any Subsonic/OpenSubsonic music player (**Symfonium**, **Tempo**, **Amperfy**, **Substreamer**, **Ultrasonic**, **Feishin**, **Home Assistant Music Assistant**, **DSub**):
+Enable `--subsonic` with `--subsonic-user` and `--subsonic-pass` (or `MIHRAB_SUBSONIC=1`, `MIHRAB_SUBSONIC_USER`, `MIHRAB_SUBSONIC_PASS`) on `mihrab serve`. Open to a network, it does not start without a password. It lets you stream complete 114-surah recitations in any Subsonic/OpenSubsonic music player (**Symfonium**, **Tempo**, **Amperfy**, **Substreamer**, **Ultrasonic**, **Feishin**, **Home Assistant Music Assistant**, **DSub**):
 
 - **Server URL:** `http://mihrab:3847` (or your HTTPS reverse-proxy URL)
 - **Artists:** Verified whole-surah reciters (Ḥafṣ, Warsh, Qālūn, Shu'bah)

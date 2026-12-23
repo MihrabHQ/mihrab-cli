@@ -1,7 +1,7 @@
 import { PRAYER_KEYS } from 'mihrab-methods/core';
 import type { ClockFormat } from '../config.js';
-import { hijriDateFor } from '../engine/hijri.js';
-import { PRAYER_LABELS, formatTimeDisplay, type ResolvedDay } from '../engine/schedule.js';
+import { hijriDateFor, type HijriChoice } from '../engine/hijri.js';
+import { PRAYER_LABELS, formatTimeDisplay, placeTitle, type ResolvedDay } from '../engine/schedule.js';
 
 function escapeXml(s: string): string {
   return s
@@ -17,18 +17,18 @@ export function formatRssFeed(opts: {
   title: string;
   clock: ClockFormat;
   baseUrl: string;
-  hijriOffset?: number;
+  hijri: HijriChoice;
   now?: Date;
 }): string {
   const { days, title, clock, baseUrl } = opts;
   const now = opts.now ?? new Date();
   const first = days[0];
-  const placeName = first?.placeName ?? 'Mihrab';
+  const placeName = first ? placeTitle(first) : 'Mihrab';
   const feedTitle = `${title} — Prayer Times (${placeName})`;
   const link = baseUrl.replace(/\/+$/, '');
 
   const items = days.map(day => {
-    const hijri = hijriDateFor(day.date, opts.hijriOffset ?? 0);
+    const hijri = hijriDateFor(day.date, opts.hijri);
     const itemTitle = `${day.date}${hijri ? ` (${hijri.formatted})` : ''} — ${placeName}`;
     const summaryParts = day.times
       ? PRAYER_KEYS.map(k => `${PRAYER_LABELS[k]} ${formatTimeDisplay(day.times![k].printed, clock)}`)

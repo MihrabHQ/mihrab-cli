@@ -25,6 +25,7 @@ export function formatNextTemplate(
     '{current}': info.current ? PRAYER_LABELS[info.current] : '',
     '{current_key}': info.current ?? '',
     '{place}': info.today.placeName,
+    '{country}': info.today.country ?? '',
     '{authority}': info.today.authority ?? info.today.fallbackMethod ?? '',
     '{date}': info.today.date,
     '{hijri}': hijri?.formatted ?? '',

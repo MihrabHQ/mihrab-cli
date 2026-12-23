@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { buildMqttDiscoveryMessages } from '../src/commands/mqtt.js';
 import { buildHaState } from '../src/engine/haState.js';
 import { resolveLocation } from '../src/engine/resolver.js';
+import { computeDay } from '../src/engine/schedule.js';
 
 describe('Home Assistant state & MQTT auto-discovery', () => {
   it('computes Ramadan, Friday, Hijri, and in_last_third flags accurately', async () => {
@@ -23,6 +24,19 @@ describe('Home Assistant state & MQTT auto-discovery', () => {
     assert.equal(tahajjud.ramadan_day, null);
     assert.equal(tahajjud.is_friday, false); // Tuesday
     assert.equal(tahajjud.in_last_third, true);
+  });
+
+  it('keeps last night’s ʿIshāʾ, midnight and last third until they have come', async () => {
+    const loc = await resolveLocation({ placeId: 'norway:NO1505' });
+    const isha = computeDay(loc, '2026-06-20').times!.isha.instant;
+    const cfg = { placeId: 'norway:NO1505' };
+    const before = buildHaState(loc, cfg, new Date(isha.getTime() - 60_000));
+    assert.equal(before.date, '2026-06-21');
+    assert.equal(before.isha, isha.toISOString());
+    assert.equal(before.next_prayer, 'isha');
+    assert.equal(before.next_prayer_time, isha.toISOString());
+    const later = buildHaState(loc, cfg, new Date(isha.getTime() + 120_000));
+    assert.notEqual(later.isha, isha.toISOString());
   });
 
   it('builds valid HA MQTT discovery payloads for all sensors and binary sensors', async () => {
@@ -50,6 +64,8 @@ describe('Home Assistant state & MQTT auto-discovery', () => {
     assert.equal(fajrCfg.state_topic, 'mihrab/state');
     assert.equal(fajrCfg.availability_topic, 'mihrab/status');
     assert.equal(fajrCfg.device.manufacturer, 'Mihrab');
+    // Home Assistant dropped object_id in 2026.4: this is what names the entity now.
+    assert.equal(fajrCfg.default_entity_id, 'sensor.mihrab_fajr');
 
     const ramadanMsg = msgs.find(m => m.topic === 'homeassistant/binary_sensor/mihrab_is_ramadan/config')!;
     const ramadanCfg = JSON.parse(ramadanMsg.payload);

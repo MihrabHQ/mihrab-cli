@@ -1,5 +1,5 @@
 import type { MihrabConfig } from '../config.js';
-import { hijriDateFor } from '../engine/hijri.js';
+import { hijriChoiceFor, hijriDateFor } from '../engine/hijri.js';
 import { resolveLocation } from '../engine/resolver.js';
 import {
   addDays,
@@ -41,7 +41,7 @@ export async function runToday(cfg: MihrabConfig, opts: TodayOptions): Promise<s
   }
 
   const day = computeDay(loc, targetDate, cfg.asr);
-  const hijri = hijriDateFor(day.date, cfg.hijriOffset ?? 0);
+  const hijri = hijriDateFor(day.date, hijriChoiceFor(loc, cfg));
   const night = opts.night ? computeNightThirds(loc, day, cfg.asr) : null;
   const nextInfo = targetDate === todayIso && day.times ? computeNextPrayer(loc, cfg.asr, now) : null;
 
@@ -50,9 +50,12 @@ export async function runToday(cfg: MihrabConfig, opts: TodayOptions): Promise<s
       {
         date: day.date,
         hijri: hijri?.formatted ?? null,
+        hijriCalendar: hijri ? { name: hijri.calendarName, predicted: !hijri.printed } : null,
         place: {
           name: day.placeName,
           id: day.placeId,
+          country: day.country,
+          ...(day.distanceKm !== undefined ? { distanceKm: Math.round(day.distanceKm * 10) / 10 } : {}),
           lat: day.lat,
           lon: day.lon,
         },
@@ -67,6 +70,7 @@ export async function runToday(cfg: MihrabConfig, opts: TodayOptions): Promise<s
         },
         clock: day.clock,
         asrShadow: day.asrShadow,
+        ...(day.note ? { note: day.note } : {}),
         times: day.times
           ? Object.fromEntries(
               Object.entries(day.times).map(([k, v]) => [
@@ -99,6 +103,7 @@ export async function runToday(cfg: MihrabConfig, opts: TodayOptions): Promise<s
                 prayer: nextInfo.next,
                 printed: nextInfo.nextTime.printed,
                 iso: nextInfo.nextTime.instant.toISOString(),
+                date: nextInfo.nextDate,
                 minutesUntil: nextInfo.minutesUntil,
               },
             }

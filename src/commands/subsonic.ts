@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { getCacheDir } from '../config.js';
+import { coverPng } from '../quran/cover.js';
 import { RECITERS, SURAH_NAMES, reciterById, surahUrl, type ReciterEntry } from '../quran/catalog.js';
 
 export interface SubsonicOptions {
@@ -91,26 +92,26 @@ function sendSubsonic(
   res.end(req.method === 'HEAD' ? undefined : xml);
 }
 
+/** Equal, in a time that does not say how much of it was right. */
+function same(a: string, b: string): boolean {
+  const digest = (v: string) => crypto.createHash('sha256').update(v).digest();
+  return crypto.timingSafeEqual(digest(a), digest(b));
+}
+
 export function checkSubsonicAuth(params: URLSearchParams, opts: SubsonicOptions): boolean {
   if (!opts.username && !opts.password) return true;
-  const u = params.get('u') ?? '';
-  if (opts.username && u !== opts.username) return false;
+  if (opts.username && !same(params.get('u') ?? '', opts.username)) return false;
   if (!opts.password) return true;
 
   const p = params.get('p');
   if (p !== null) {
-    if (p.startsWith('enc:')) {
-      const decoded = Buffer.from(p.slice(4), 'hex').toString('utf8');
-      return decoded === opts.password;
-    }
-    return p === opts.password;
+    return same(p.startsWith('enc:') ? Buffer.from(p.slice(4), 'hex').toString('utf8') : p, opts.password);
   }
 
   const t = params.get('t');
   const s = params.get('s');
   if (t && s) {
-    const expected = crypto.createHash('md5').update(opts.password + s).digest('hex');
-    return t.toLowerCase() === expected.toLowerCase();
+    return same(t.toLowerCase(), crypto.createHash('md5').update(opts.password + s).digest('hex'));
   }
   return false;
 }
@@ -179,9 +180,10 @@ function streamFileWithRange(
 
   if (range) {
     const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-    if (m) {
-      const start = m[1] ? Number(m[1]) : 0;
-      const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+    if (m && (m[1] || m[2])) {
+      // "-500" is the last 500 bytes, not the first.
+      const start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2]));
+      const end = m[1] && m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
       if (start <= end && start < total) {
         res.writeHead(206, {
           'Content-Type': 'audio/mpeg',
@@ -197,6 +199,9 @@ function streamFileWithRange(
         fs.createReadStream(filePath, { start, end }).pipe(res);
         return;
       }
+      res.writeHead(416, { 'Content-Range': `bytes */${total}`, ...corsHeaders });
+      res.end();
+      return;
     }
   }
 
@@ -243,17 +248,13 @@ export async function handleSubsonicRequest(
   }
 
   if (endpoint === 'getLicense') {
-    sendSubsonic(req, res, params, { license: { valid: true } }, 'ok', corsHeaders);
+    reply({ license: { valid: true } });
     return true;
   }
 
   if (endpoint === 'getUser') {
     const username = params.get('username') || opts.username || 'mihrab';
-    sendSubsonic(
-      req,
-      res,
-      params,
-      {
+    reply({
         user: {
           username,
           scrobblingEnabled: false,
@@ -269,37 +270,27 @@ export async function handleSubsonicRequest(
           jukeboxRole: false,
           shareRole: false,
         },
-      },
-      'ok',
-      corsHeaders,
-    );
+      });
     return true;
   }
 
   if (endpoint === 'getGenres') {
-    sendSubsonic(
-      req,
-      res,
-      params,
-      {
+    reply({
         genres: {
           genre: [{ songCount: RECITERS.length * 114, albumCount: RECITERS.length, value: 'Quran' }],
         },
-      },
-      'ok',
-      corsHeaders,
-    );
+      });
     return true;
   }
 
   if (endpoint === 'getPlaylists') {
-    sendSubsonic(req, res, params, { playlists: { playlist: [] } }, 'ok', corsHeaders);
+    reply({ playlists: { playlist: [] } });
     return true;
   }
 
   if (endpoint === 'getStarred' || endpoint === 'getStarred2') {
     const key = endpoint === 'getStarred2' ? 'starred2' : 'starred';
-    sendSubsonic(req, res, params, { [key]: {} }, 'ok', corsHeaders);
+    reply({ [key]: {} });
     return true;
   }
 
@@ -310,30 +301,23 @@ export async function handleSubsonicRequest(
       const s = 1 + Math.floor(Math.random() * 114);
       return songObj(r, s);
     });
-    sendSubsonic(req, res, params, { randomSongs: { song: songs } }, 'ok', corsHeaders);
+    reply({ randomSongs: { song: songs } });
     return true;
   }
 
   if (endpoint === 'scrobble') {
     // Privacy-first no-op: no play history is stored.
-    sendSubsonic(req, res, params, {}, 'ok', corsHeaders);
+    reply({});
     return true;
   }
 
   if (endpoint === 'getOpenSubsonicExtensions') {
-    sendSubsonic(req, res, params, { openSubsonicExtensions: [] }, 'ok', corsHeaders);
+    reply({ openSubsonicExtensions: [{ name: 'formPost', versions: [1] }] });
     return true;
   }
 
   if (endpoint === 'getMusicFolders') {
-    sendSubsonic(
-      req,
-      res,
-      params,
-      { musicFolders: { musicFolder: [{ id: 1, name: 'Quran' }] } },
-      'ok',
-      corsHeaders,
-    );
+    reply({ musicFolders: { musicFolder: [{ id: 1, name: 'Quran' }] } });
     return true;
   }
 
@@ -349,7 +333,31 @@ export async function handleSubsonicRequest(
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, artist]) => ({ name, artist }));
     const key = endpoint === 'getArtists' ? 'artists' : 'indexes';
-    sendSubsonic(req, res, params, { [key]: { index } }, 'ok', corsHeaders);
+    reply({ [key]: { index } });
+    return true;
+  }
+
+  // Players that browse by folder (DSub, Substreamer): the reciters, then a reciter's muṣḥaf.
+  if (endpoint === 'getMusicDirectory') {
+    const id = params.get('id') ?? '';
+    if (id === '1') {
+      reply({
+        directory: {
+          id: '1',
+          name: 'Quran',
+          child: RECITERS.map(r => ({ id: `artist-${r.id}`, parent: '1', isDir: true, title: r.name, artist: r.name, coverArt: `cover-${r.id}` })),
+        },
+      });
+      return true;
+    }
+    const r = reciterById(id.replace(/^(artist|album)-/, ''));
+    if (!r) {
+      reply({ error: { code: 70, message: 'Directory not found.' } }, 'failed');
+      return true;
+    }
+    reply({
+      directory: { id, parent: '1', name: r.name, child: Array.from({ length: 114 }, (_, i) => ({ ...songObj(r, i + 1), parent: id })) },
+    });
     return true;
   }
 
@@ -357,17 +365,10 @@ export async function handleSubsonicRequest(
     const id = (params.get('id') ?? '').replace(/^artist-/, '');
     const r = reciterById(id);
     if (!r) {
-      sendSubsonic(req, res, params, { error: { code: 70, message: 'Artist not found.' } }, 'failed', corsHeaders);
+      reply({ error: { code: 70, message: 'Artist not found.' } }, 'failed');
       return true;
     }
-    sendSubsonic(
-      req,
-      res,
-      params,
-      { artist: { ...artistObj(r), album: [albumObj(r)] } },
-      'ok',
-      corsHeaders,
-    );
+    reply({ artist: { ...artistObj(r), album: [albumObj(r)] } });
     return true;
   }
 
@@ -376,7 +377,7 @@ export async function handleSubsonicRequest(
     const offset = Math.max(0, Number(params.get('offset') ?? 0) || 0);
     const albums = RECITERS.slice(offset, offset + size).map(albumObj);
     const key = endpoint === 'getAlbumList2' ? 'albumList2' : 'albumList';
-    sendSubsonic(req, res, params, { [key]: { album: albums } }, 'ok', corsHeaders);
+    reply({ [key]: { album: albums } });
     return true;
   }
 
@@ -384,21 +385,21 @@ export async function handleSubsonicRequest(
     const id = (params.get('id') ?? '').replace(/^album-/, '');
     const r = reciterById(id);
     if (!r) {
-      sendSubsonic(req, res, params, { error: { code: 70, message: 'Album not found.' } }, 'failed', corsHeaders);
+      reply({ error: { code: 70, message: 'Album not found.' } }, 'failed');
       return true;
     }
     const song = Array.from({ length: 114 }, (_, i) => songObj(r, i + 1));
-    sendSubsonic(req, res, params, { album: { ...albumObj(r), song } }, 'ok', corsHeaders);
+    reply({ album: { ...albumObj(r), song } });
     return true;
   }
 
   if (endpoint === 'getSong') {
     const parsed = parseSongId(params.get('id') ?? '');
     if (!parsed) {
-      sendSubsonic(req, res, params, { error: { code: 70, message: 'Song not found.' } }, 'failed', corsHeaders);
+      reply({ error: { code: 70, message: 'Song not found.' } }, 'failed');
       return true;
     }
-    sendSubsonic(req, res, params, { song: songObj(parsed.reciter, parsed.surah) }, 'ok', corsHeaders);
+    reply({ song: songObj(parsed.reciter, parsed.surah) });
     return true;
   }
 
@@ -420,42 +421,32 @@ export async function handleSubsonicRequest(
       RECITERS.slice(0, 5).map(r => songObj(r, num)),
     );
     const key = endpoint === 'search3' ? 'searchResult3' : 'searchResult2';
-    sendSubsonic(
-      req,
-      res,
-      params,
-      {
+    reply({
         [key]: {
           artist: matchingReciters.map(artistObj),
           album: matchingReciters.map(albumObj),
           song: songs,
         },
-      },
-      'ok',
-      corsHeaders,
-    );
+      });
     return true;
   }
 
   if (endpoint === 'getCoverArt') {
-    const id = (params.get('id') ?? '').replace(/^cover-/, '');
-    const r = reciterById(id);
-    const label = r ? r.name : 'Mihrab Quran';
-    const sub = r ? r.riwayah : 'Tilawah';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="48" fill="#1b6b4b"/>
-  <text x="256" y="235" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="30" font-weight="700">${xmlEsc(label)}</text>
-  <text x="256" y="285" text-anchor="middle" fill="#cfe8dd" font-family="system-ui,sans-serif" font-size="22">${xmlEsc(sub)}</text>
-</svg>`;
-    res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400', ...corsHeaders });
-    res.end(req.method === 'HEAD' ? undefined : svg);
+    const png = coverPng();
+    res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Content-Length': String(png.length),
+      'Cache-Control': 'public, max-age=86400',
+      ...corsHeaders,
+    });
+    res.end(req.method === 'HEAD' ? undefined : png);
     return true;
   }
 
   if (endpoint === 'stream' || endpoint === 'download') {
     const parsed = parseSongId(params.get('id') ?? '');
     if (!parsed) {
-      sendSubsonic(req, res, params, { error: { code: 70, message: 'Song not found.' } }, 'failed', corsHeaders);
+      reply({ error: { code: 70, message: 'Song not found.' } }, 'failed');
       return true;
     }
     const quranDir = opts.quranDir || path.join(getCacheDir(), 'quran');
@@ -471,9 +462,9 @@ export async function handleSubsonicRequest(
     const fetchFn = opts.fetchFn ?? fetch;
     const upstreamUrl = surahUrl(parsed.reciter, parsed.surah);
     try {
-      const upstream = await fetchFn(upstreamUrl);
+      const upstream = await fetchFn(upstreamUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET' });
       if (!upstream.ok) {
-        sendSubsonic(req, res, params, { error: { code: 0, message: `Upstream audio returned ${upstream.status}.` } }, 'failed', corsHeaders);
+        reply({ error: { code: 0, message: `Upstream audio returned ${upstream.status}.` } }, 'failed');
         return true;
       }
       const upstreamLen = upstream.headers.get('content-length');
@@ -508,6 +499,7 @@ export async function handleSubsonicRequest(
       if (upstream.body) {
         const reader = upstream.body.getReader();
         let aborted = false;
+        let received = 0;
         res.once('close', () => {
           if (!res.writableEnded) {
             aborted = true;
@@ -520,11 +512,23 @@ export async function handleSubsonicRequest(
             if (done) break;
             if (value) {
               const chunk = Buffer.from(value);
-              if (!res.destroyed) res.write(chunk);
+              received += chunk.length;
               if (cacheStream) cacheStream.write(chunk);
+              // At the player's pace: al-Baqarah is over a hundred megabytes, and a small server holds it all otherwise.
+              if (!res.destroyed && !res.write(chunk)) {
+                await new Promise<void>(resolve => {
+                  const go = () => {
+                    res.off('drain', go);
+                    res.off('close', go);
+                    resolve();
+                  };
+                  res.on('drain', go);
+                  res.on('close', go);
+                });
+              }
             }
           }
-          if (cacheStream && tmpPath && !aborted) {
+          if (cacheStream && tmpPath && !aborted && (!upstreamLen || received === Number(upstreamLen))) {
             await new Promise<void>(resolve => cacheStream!.end(() => resolve()));
             try {
               fs.renameSync(tmpPath, localPath);
@@ -556,11 +560,11 @@ export async function handleSubsonicRequest(
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      sendSubsonic(req, res, params, { error: { code: 0, message: `Could not fetch audio: ${msg}` } }, 'failed', corsHeaders);
+      reply({ error: { code: 0, message: `Could not fetch audio: ${msg}` } }, 'failed');
       return true;
     }
   }
 
-  sendSubsonic(req, res, params, { error: { code: 0, message: `Unsupported Subsonic endpoint "${endpoint}".` } }, 'failed', corsHeaders);
+  reply({ error: { code: 0, message: `Unsupported Subsonic endpoint "${endpoint}".` } }, 'failed');
   return true;
 }

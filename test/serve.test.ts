@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
-import { createMihrabServer, sendPrayerWebhook } from '../src/commands/serve.js';
+import http from 'node:http';
+import { createMihrabServer, isLoopback, runServe } from '../src/commands/serve.js';
+import { sendPrayerWebhook, webhookFormatFor, type WebhookPayload } from '../src/commands/webhook.js';
 
 describe('homelab HTTP server (mihrab serve)', () => {
   const fixedNow = new Date('2026-12-15T10:00:00Z');
@@ -126,6 +128,19 @@ describe('homelab HTTP server (mihrab serve)', () => {
     assert.ok(metrics.includes('mihrab_prayer_timestamp_seconds{'));
   });
 
+  it('answers a query for another city though the server has its own', async () => {
+    const oslo = await getJson('/api/today?city=Oslo');
+    assert.equal(oslo.source.authority, 'norway');
+    const ny = await getJson('/api/today?lat=40.7128&lon=-74.006');
+    assert.equal(ny.clock.zone, 'America/New_York');
+    assert.equal(ny.source.status, 'fallback');
+    const london = await fetch(`${baseUrl}/api/today?city=London`);
+    assert.equal(london.status, 400);
+    assert.match(await london.text(), /more than one place/);
+    const far = await fetch(`${baseUrl}/api/today?lat=40.7128&lon=-74.006&authority=sweden`);
+    assert.equal(far.status, 400);
+  });
+
   it('returns 404 for unknown paths, 400 for invalid dates, and honours reverse-proxy headers & HEAD', async () => {
     const notFound = await fetch(`${baseUrl}/nope`);
     assert.equal(notFound.status, 404);
@@ -145,34 +160,86 @@ describe('homelab HTTP server (mihrab serve)', () => {
     assert.ok(proxiedRss.includes('https://prayers.home.lan/api/day/2026-12-15'));
   });
 
-  it('sends ntfy-compatible JSON webhook payload', async () => {
-    let capturedUrl = '';
-    let capturedInit: RequestInit | undefined;
-    const ok = await sendPrayerWebhook(
-      'https://ntfy.home.lan/prayers',
-      {
-        event: 'prayer',
-        title: 'El Ghamri Home',
-        prayer: 'maghrib',
-        label: 'Maghrib',
-        time: '14:54',
-        date: '2026-12-15',
-        place: 'Stockholm',
-        authority: 'sweden',
-        beforeMinutes: 10,
-        message: 'Maghrib in 10 min (14:54) in Stockholm',
-      },
-      async (url, init) => {
-        capturedUrl = String(url);
-        capturedInit = init;
-        return new Response('ok', { status: 200 });
-      },
+  it('is not opened to a network as a music server without a password', async () => {
+    assert.ok(isLoopback('127.0.0.1') && isLoopback('localhost') && isLoopback('::1'));
+    assert.ok(!isLoopback('0.0.0.0') && !isLoopback('192.168.1.4'));
+    await assert.rejects(
+      runServe({ placeId: 'sweden:stockholm' }, { host: '0.0.0.0', port: 0, cors: false, version: '0', subsonic: { enabled: true } }),
+      /--subsonic-pass/,
     );
-    assert.equal(ok, true);
-    assert.equal(capturedUrl, 'https://ntfy.home.lan/prayers');
-    assert.equal((capturedInit?.headers as Record<string, string>)['X-Title'], 'El Ghamri Home — Maghrib');
-    const body = JSON.parse(String(capturedInit?.body));
-    assert.equal(body.prayer, 'maghrib');
-    assert.equal(body.beforeMinutes, 10);
+    await assert.rejects(
+      runServe({ placeId: 'sweden:stockholm' }, { host: '127.0.0.1', port: 0, cors: false, version: '0', talkUrl: 'https://cloud/' }),
+      /--talk-secret/,
+    );
+  });
+});
+
+describe('webhook alerts, over a real connection', () => {
+  const got: { headers: http.IncomingHttpHeaders; body: string }[] = [];
+  let answer = 200;
+  const receiver = http.createServer((req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', c => (body += c));
+    req.on('end', () => {
+      got.push({ headers: req.headers, body });
+      res.writeHead(answer).end();
+    });
+  });
+  let url = '';
+  const payload: WebhookPayload = {
+    event: 'prayer',
+    title: 'El Ghamri Home',
+    prayer: 'maghrib',
+    label: 'Maghrib',
+    time: '14:54',
+    date: '2026-12-15',
+    place: 'القاهرة',
+    authority: 'egypt',
+    beforeMinutes: 10,
+    message: 'Maghrib in 10 min (14:54) in القاهرة',
+  };
+
+  before(async () => {
+    await new Promise<void>(resolve => receiver.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/prayers`;
+  });
+  after(async () => {
+    receiver.closeAllConnections();
+    await new Promise<void>(resolve => receiver.close(() => resolve()));
+  });
+  // The title has a dash that no HTTP header takes as it is: with a stand-in for fetch, this test passed while no alert was ever sent.
+  const decoded = (h: unknown) => {
+    const m = /^=\?UTF-8\?B\?(.+)\?=$/.exec(String(h));
+    return m ? Buffer.from(m[1]!, 'base64').toString('utf8') : String(h);
+  };
+
+  it('posts the payload as JSON', async () => {
+    assert.equal(await sendPrayerWebhook(url, payload), null);
+    const { headers, body } = got.pop()!;
+    assert.equal(headers['content-type'], 'application/json');
+    assert.equal(decoded(headers['x-title']), 'El Ghamri Home — Maghrib');
+    assert.deepEqual(JSON.parse(body), payload);
+  });
+
+  it('posts to ntfy as a message with a title', async () => {
+    assert.equal(await sendPrayerWebhook(url, payload, { format: 'ntfy' }), null);
+    const { headers, body } = got.pop()!;
+    assert.equal(decoded(headers.title), 'El Ghamri Home — Maghrib');
+    assert.equal(body, payload.message);
+  });
+
+  it('says why an alert was not delivered', async () => {
+    answer = 403;
+    assert.equal(await sendPrayerWebhook(url, payload), 'HTTP 403');
+    assert.match(String(await sendPrayerWebhook('http://127.0.0.1:1/', payload)), /ECONNREFUSED|bad port/);
+  });
+
+  it('knows an ntfy address, and takes the format asked for', () => {
+    assert.equal(webhookFormatFor('https://ntfy.sh/x'), 'ntfy');
+    assert.equal(webhookFormatFor('http://ntfy:8080/x'), 'ntfy');
+    assert.equal(webhookFormatFor('http://homeassistant.local:8123/api/webhook/x'), 'json');
+    assert.equal(webhookFormatFor('https://alerts.lan/x', 'ntfy'), 'ntfy');
+    assert.throws(() => webhookFormatFor('https://alerts.lan/x', 'xml'), /webhook-format/);
   });
 });

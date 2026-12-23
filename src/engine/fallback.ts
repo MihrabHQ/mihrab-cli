@@ -114,10 +114,12 @@ export function computeFallbackDay(opts: {
   date: string;
   method: FallbackMethodId;
   asr?: AsrChoice;
-  tz?: string;
+  /** The zone on the ground there (`timeZoneAt`), never the computer's. */
+  tz: string;
   placeName?: string;
+  country?: string | null;
 }): ResolvedDay {
-  const tz = opts.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const { tz } = opts;
   const [y, m, d] = opts.date.split('-').map(Number) as [number, number, number];
   const localDate = new Date(y, m - 1, d);
   const coords = new Coordinates(opts.lat, opts.lon);
@@ -130,20 +132,19 @@ export function computeFallbackDay(opts: {
     basis: 'fallback',
   });
 
-  const times: Record<PrayerKey, ResolvedTime> = {
-    fajr: makeTime(pt.fajr),
-    sunrise: makeTime(pt.sunrise),
-    dhuhr: makeTime(pt.dhuhr),
-    asr: makeTime(pt.asr),
-    maghrib: makeTime(pt.maghrib),
-    isha: makeTime(pt.isha),
-  };
+  // Where the sun does not rise, or does not set, the calculation has no answer for some of the six.
+  const instants = { fajr: pt.fajr, sunrise: pt.sunrise, dhuhr: pt.dhuhr, asr: pt.asr, maghrib: pt.maghrib, isha: pt.isha };
+  const known = Object.values(instants).every(d => Number.isFinite(d.getTime()));
+  const times = known
+    ? (Object.fromEntries(Object.entries(instants).map(([k, d]) => [k, makeTime(d)])) as Record<PrayerKey, ResolvedTime>)
+    : null;
 
   const noonUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   return {
     date: opts.date,
     placeName: opts.placeName || `${opts.lat.toFixed(4)}, ${opts.lon.toFixed(4)}`,
     placeId: null,
+    country: opts.country ?? null,
     lat: opts.lat,
     lon: opts.lon,
     sourceKind: 'fallback',
@@ -160,5 +161,6 @@ export function computeFallbackDay(opts: {
     },
     asrShadow: opts.asr === 'hanafi' ? 2 : 1,
     times,
+    ...(times ? {} : { note: 'The sun does not rise or does not set there that day, and this calculation has no rule for it. Ask your local mosque which times it follows.' }),
   };
 }

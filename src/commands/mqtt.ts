@@ -21,6 +21,15 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'default';
 }
 
+/**
+ * The entity id asked for ("sensor.mihrab_fajr", which the blueprint and the
+ * guide name). Home Assistant takes `default_entity_id` since 2025.10 and no
+ * longer reads `object_id` since 2026.4; an older one reads only the latter.
+ */
+function entityId(domain: 'sensor' | 'binary_sensor', objectId: string) {
+  return { default_entity_id: `${domain}.${objectId}`, object_id: objectId };
+}
+
 export function buildMqttDiscoveryMessages(
   state: HaState,
   opts: { discoveryPrefix?: string; baseTopic?: string; version: string },
@@ -84,7 +93,7 @@ export function buildMqttDiscoveryMessages(
       payload: JSON.stringify({
         name: s.name,
         unique_id: `${devSlug}_${objectId}`,
-        object_id: objectId,
+        ...entityId('sensor', objectId),
         state_topic: stateTopic,
         availability_topic: availTopic,
         value_template: s.valueTemplate,
@@ -104,7 +113,7 @@ export function buildMqttDiscoveryMessages(
       payload: JSON.stringify({
         name: b.name,
         unique_id: `${devSlug}_${objectId}`,
-        object_id: objectId,
+        ...entityId('binary_sensor', objectId),
         state_topic: stateTopic,
         availability_topic: availTopic,
         value_template: b.valueTemplate,

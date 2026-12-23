@@ -1,7 +1,8 @@
 import readline from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import { writeConfig, type ClockFormat, type MihrabConfig } from '../config.js';
-import { resolveLocation, searchAllPlaces } from '../engine/resolver.js';
+import { hijriChoiceFor } from '../engine/hijri.js';
+import { describePlace, resolveLocation, searchAllPlaces } from '../engine/resolver.js';
 import type { Style } from '../format/ansi.js';
 
 export interface InitOptions {
@@ -10,32 +11,33 @@ export interface InitOptions {
   style: Style;
 }
 
+/** What to keep of a place asked for: the listed place itself, or the point, its zone and the calculation. */
+async function configFor(flags: Partial<MihrabConfig>): Promise<MihrabConfig> {
+  const loc = await resolveLocation(flags);
+  const shared = { asr: flags.asr, hijri: flags.hijri, clock: flags.clock ?? '24h' };
+  return loc.kind === 'authority'
+    ? { authority: loc.authority, placeId: loc.place.id, city: loc.place.name, ...shared }
+    : {
+        method: loc.method,
+        lat: loc.lat,
+        lon: loc.lon,
+        tz: loc.tz,
+        country: loc.country ?? undefined,
+        city: loc.placeName,
+        ...shared,
+      };
+}
+
 export async function runInit(opts: InitOptions): Promise<string> {
   const { flags, configPath, style } = opts;
 
   // Non-interactive path when location flags are already supplied.
   if (flags.placeId || flags.city || (flags.lat !== undefined && flags.lon !== undefined)) {
-    const loc = await resolveLocation(flags);
-    const nextCfg: MihrabConfig =
-      loc.kind === 'authority'
-        ? {
-            authority: loc.authority,
-            placeId: loc.place.id,
-            city: loc.place.name,
-            asr: flags.asr,
-            clock: flags.clock ?? '24h',
-          }
-        : {
-            method: loc.method,
-            lat: loc.lat,
-            lon: loc.lon,
-            tz: loc.tz,
-            city: loc.placeName,
-            asr: flags.asr,
-            clock: flags.clock ?? '24h',
-          };
+    const nextCfg = await configFor(flags);
+    const loc = await resolveLocation(nextCfg);
+    hijriChoiceFor(loc, nextCfg);
     writeConfig(configPath, nextCfg);
-    const label = loc.kind === 'authority' ? `${loc.place.name} (${loc.authority})` : `${loc.placeName} (${loc.method} fallback)`;
+    const label = loc.kind === 'authority' ? `${describePlace(loc.place)} (${loc.authority})` : `${loc.placeName} (${loc.method} fallback)`;
     return `${style.green('Saved')} ${label} to ${configPath}`;
   }
 
@@ -58,30 +60,27 @@ export async function runInit(opts: InitOptions): Promise<string> {
     if (coordMatch) {
       const lat = Number(coordMatch[1]);
       const lon = Number(coordMatch[2]);
-      const loc = await resolveLocation({ lat, lon, authority: flags.authority, method: flags.method });
-      nextCfg =
-        loc.kind === 'authority'
-          ? { authority: loc.authority, placeId: loc.place.id, city: loc.place.name }
-          : { method: loc.method, lat: loc.lat, lon: loc.lon, city: loc.placeName };
+      nextCfg = await configFor({ ...flags, lat, lon });
+      const loc = await resolveLocation(nextCfg);
       stdout.write(
         loc.kind === 'authority'
-          ? `Matched ${style.bold(loc.place.name)} via ${style.bold(loc.authority)}.\n`
-          : `No national authority outline at (${lat}, ${lon}); using ${style.bold(loc.method)} fallback.\n`,
+          ? `Matched ${style.bold(describePlace(loc.place))} via ${style.bold(loc.authority)}.\n`
+          : `No national authority outline at (${lat}, ${lon}); using the ${style.bold(loc.method)} calculation, on ${style.bold(loc.tz)} time.\n`,
       );
     } else {
       const matches = await searchAllPlaces(query, flags.authority);
       if (matches.length === 0) {
         throw new Error(`No bundled place matching "${query}". Re-run with coordinates "lat, lon".`);
       }
-      const top = matches.slice(0, 8);
+      const top = matches.slice(0, 12);
       if (top.length === 1) {
         const p = top[0]!.place;
         nextCfg = { authority: p.authority, placeId: p.id, city: p.name };
-        stdout.write(`Selected ${style.bold(p.name)} (${p.authority}, ${p.country}).\n`);
+        stdout.write(`Selected ${style.bold(describePlace(p))} (${p.authority}).\n`);
       } else {
         stdout.write('\nMatching places:\n');
         top.forEach((m, i) => {
-          stdout.write(`  ${i + 1}) ${m.place.name} — ${m.place.authority} (${m.place.country}, ${m.place.id})\n`);
+          stdout.write(`  ${i + 1}) ${describePlace(m.place)} — ${m.place.authority} (${m.place.id})\n`);
         });
         const pickRaw = (await rl.question(`Choose [1-${top.length}] (default 1): `)).trim();
         const idx = pickRaw === '' ? 0 : Number(pickRaw) - 1;

@@ -13,6 +13,8 @@ ingress: true
 ingress_port: 3847
 panel_icon: mdi:mosque
 panel_title: Mihrab
+# To read the home's location, when none is set below.
+homeassistant_api: true
 services:
   - mqtt:want
 ports:
@@ -20,17 +22,20 @@ ports:
 ports_description:
   3847/tcp: Mihrab HTTP dashboard, JSON API, /api/ha, /calendar.ics, /feed.xml, /metrics
 options:
-  city: Stockholm
-  authority: sweden
+  city: ""
+  country: ""
+  authority: ""
   lat: ""
   lon: ""
   method: ""
   asr: printed
   clock: "24h"
+  hijri: auto
   title: Mihrab Home
   base_url: ""
-  cors: true
+  cors: false
   webhook_url: ""
+  webhook_format: auto
   before_minutes: 0
   prayers: "fajr,dhuhr,asr,maghrib,isha"
   mqtt_url: ""
@@ -43,16 +48,19 @@ options:
   auto_sync: false
 schema:
   city: str?
+  country: str?
   authority: str?
   lat: str?
   lon: str?
   method: str?
   asr: list(printed|shafii|hanafi)
   clock: list(24h|12h)
+  hijri: str?
   title: str?
   base_url: str?
   cors: bool
   webhook_url: str?
+  webhook_format: list(auto|json|ntfy)
   before_minutes: int(0,120)
   prayers: str?
   mqtt_url: str?

@@ -1,5 +1,5 @@
 import type { MihrabConfig } from '../config.js';
-import { hijriDateFor } from '../engine/hijri.js';
+import { hijriChoiceFor, hijriDateFor } from '../engine/hijri.js';
 import { resolveLocation } from '../engine/resolver.js';
 import {
   PRAYER_LABELS,
@@ -25,7 +25,7 @@ export async function runNext(cfg: MihrabConfig, opts: NextOptions): Promise<str
   const now = opts.now ?? new Date();
   const info = computeNextPrayer(loc, cfg.asr, now);
   const clock = cfg.clock ?? '24h';
-  const hijri = hijriDateFor(info.today.date, cfg.hijriOffset ?? 0);
+  const hijri = hijriDateFor(info.today.date, hijriChoiceFor(loc, cfg));
 
   if (opts.waybar) {
     return JSON.stringify(formatWaybar(info, clock, hijri));
@@ -46,6 +46,7 @@ export async function runNext(cfg: MihrabConfig, opts: NextOptions): Promise<str
         current: info.current,
         currentLabel: info.current ? PRAYER_LABELS[info.current] : null,
         place: info.today.placeName,
+        country: info.today.country,
         authority: info.today.authority,
         fallbackMethod: info.today.fallbackMethod,
         status: info.today.status,

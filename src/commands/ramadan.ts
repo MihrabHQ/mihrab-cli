@@ -1,11 +1,12 @@
 import { PRAYER_KEYS } from 'mihrab-methods/core';
 import type { MihrabConfig } from '../config.js';
-import { findRamadanSpan } from '../engine/hijri.js';
+import { findRamadanSpan, hijriBasis, hijriChoiceFor } from '../engine/hijri.js';
 import { resolveLocation } from '../engine/resolver.js';
 import {
   computeRange,
   formatDuration,
   formatTimeDisplay,
+  placeTitle,
   todayForLocation,
 } from '../engine/schedule.js';
 import type { Style } from '../format/ansi.js';
@@ -40,7 +41,7 @@ export async function runRamadan(cfg: MihrabConfig, opts: RamadanOptions): Promi
     parsedYear = n;
   }
 
-  const span = findRamadanSpan(parsedYear, todayIso, cfg.hijriOffset ?? 0);
+  const span = findRamadanSpan(parsedYear, todayIso, hijriChoiceFor(loc, cfg));
   const days = computeRange(loc, span.from, span.to, cfg.asr);
   const clock = cfg.clock ?? '24h';
 
@@ -66,6 +67,7 @@ export async function runRamadan(cfg: MihrabConfig, opts: RamadanOptions): Promi
         from: span.from,
         to: span.to,
         daysCount: span.days,
+        hijriCalendar: { name: span.calendarName, predicted: !span.printed },
         place: days[0]
           ? { name: days[0].placeName, id: days[0].placeId, lat: days[0].lat, lon: days[0].lon }
           : null,
@@ -94,8 +96,9 @@ export async function runRamadan(cfg: MihrabConfig, opts: RamadanOptions): Promi
   const colW = clock === '12h' ? 9 : 6;
   const header = `${'Day'.padStart(3)}  ${'Date'.padEnd(10)}  ${'Suhoor'.padEnd(colW)}  ${'Iftar'.padEnd(colW)}  Fast`;
   const lines: string[] = [
-    `${opts.style.bold(`Ramadan ${span.hijriYear} AH`)} — ${opts.style.bold(first.placeName)}  ${opts.style.dim(`${span.from}..${span.to}`)}`,
-    opts.style.dim(`${first.authorityLabel} · ${first.clock.label} (Umm al-Qura calendar)`),
+    `${opts.style.bold(`Ramadan ${span.hijriYear} AH`)} — ${opts.style.bold(placeTitle(first))}  ${opts.style.dim(`${span.from}..${span.to}`)}`,
+    opts.style.dim(`${first.authorityLabel} · ${first.clock.label}`),
+    opts.style.dim(`Dates: ${hijriBasis(span)}`),
     '',
     opts.style.bold(header),
     opts.style.dim('─'.repeat(header.length + 6)),

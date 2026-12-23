@@ -8,6 +8,13 @@ For coordinates outside those authorities, `mihrab` offers an explicit `adhan` c
 
 ## Install
 
+> **Not released yet.** Until the first version is on npm and GHCR, build it from this repository:
+>
+> ```sh
+> git clone https://github.com/MihrabHQ/mihrab-cli && cd mihrab-cli
+> npm ci && npm run build && npm link
+> ```
+
 ```sh
 npm install -g mihrab-cli
 ```
@@ -18,16 +25,18 @@ Or run directly without installing:
 npx mihrab-cli --city Stockholm
 ```
 
+Each [release](https://github.com/MihrabHQ/mihrab-cli/releases) also has standalone programs for Linux, macOS and Windows that need no Node.js.
+
 ### Docker (multi-arch `linux/amd64`, `linux/arm64`)
 
 Useful for homelab / self-hosted setups, cron containers, or machines without Node installed (for status bars like Waybar or tmux, prefer the native binary or `npm` install to avoid container startup latency):
 
 ```sh
 docker run --rm ghcr.io/mihrabhq/mihrab-cli --city Stockholm --night
-docker run --rm ghcr.io/mihrabhq/mihrab-cli month 2027-03 --ics --city Stockholm > ramadan.ics
+docker run --rm ghcr.io/mihrabhq/mihrab-cli ramadan 2027 --ics --city Stockholm > ramadan.ics
 ```
 
-Pass `MIHRAB_CITY`, `MIHRAB_AUTHORITY`, or `MIHRAB_PLACE_ID` as environment variables, or mount a persistent config directory at `/home/node/.config/mihrab`. For `--method` fallback outside certified authorities, also pass `-e TZ=<IANA zone>`.
+Pass `MIHRAB_CITY` (with `MIHRAB_COUNTRY`), `MIHRAB_LAT` and `MIHRAB_LON`, or `MIHRAB_PLACE_ID` as environment variables, or mount a persistent config directory at `/home/node/.config/mihrab`.
 
 Requires Node.js 18 or later (when installed via npm).
 
@@ -40,6 +49,10 @@ mihrab init
 # Non-interactive setup (great for dotfiles) & inspect active config
 mihrab init --city Stockholm --authority sweden
 mihrab config
+
+# Any other place, once: the country where several cities share a name, or coordinates
+mihrab --city "London, GB"
+mihrab --lat 40.7128 --lon -74.0060
 
 # Today's times, countdown, Hijri date, and certification status
 mihrab
@@ -89,7 +102,7 @@ set -g status-right '#(mihrab next --tmux) | %H:%M'
 ```sh
 mihrab next --format "{next} {time} ({in})"
 ```
-Supported tokens: `{next}`, `{next_key}`, `{current}`, `{current_key}`, `{time}`, `{in}`, `{in_hms}`, `{minutes}`, `{prev}`, `{prev_time}`, `{place}`, `{authority}`, `{date}`, `{hijri}`.
+Supported tokens: `{next}`, `{next_key}`, `{current}`, `{current_key}`, `{time}`, `{in}`, `{in_hms}`, `{minutes}`, `{prev}`, `{prev_time}`, `{place}`, `{country}`, `{authority}`, `{date}`, `{hijri}`.
 
 ### Export to Calendar (`.ics`) or CSV
 ```sh
@@ -108,6 +121,18 @@ eval "$(mihrab completions zsh)"
 # fish
 mihrab completions fish | source
 ```
+
+## Which place, which times
+
+- **A city by name** is looked up among the listed places of every authority. Where several cities have the name, `mihrab` lists them with their countries and asks which; it never picks one for you.
+- **Coordinates** get the authority of the country they are in, at its nearest listed place, and the time zone on the ground there, whatever the computer's is. Where no authority publishes, the times are an `adhan` calculation, marked `fallback`.
+- **`--authority`** is refused where that authority publishes nothing near.
+- **Status** says what the times are: `certified` (the method and its correction list match the published timetable over these dates), `method-only` (the same calculation past the last date checked, a minute off now and then) or `fallback`.
+- **Far north**, where the sun does not rise or set that day, an `adhan` calculation has no time to give, and `mihrab` says so.
+
+### Hijri dates
+
+Dates follow the prayer source's own calendar where `mihrab-methods` has it (Morocco, Indonesia, Albania and others), and Umm al-Qura everywhere else. The output names the calendar, and says when a month's start is predicted and not yet announced. `--hijri ummalqura` (or another calendar's name) chooses one; `"hijriOffset": 1` in the config file moves the date by a day. Where Ramadan begins by a sighting, the announcement decides, not this.
 
 ## Homelab & self-hosting (`mihrab serve`)
 
@@ -137,20 +162,20 @@ docker compose up -d
 | `GET /metrics` | Prometheus | Grafana / Prometheus monitoring |
 | `GET /rest/*` *(opt-in `--subsonic`)* | OpenSubsonic / Subsonic | Quran tilawah (13 verified reciters, 114 surahs) for Symfonium, Tempo, Amperfy, Feishin, HA Music Assistant |
 
-Every endpoint defaults to your configured location and accepts query overrides (`?city=`, `?lat=&lon=`, `?authority=`, `?method=`, `?asr=`, `?clock=12h|24h`). Pass `--cors` (or `MIHRAB_CORS=1`) if browser dashboards on another origin fetch the API directly.
+Every endpoint defaults to your configured location and accepts query overrides (`?city=`, `?country=`, `?lat=&lon=`, `?authority=`, `?method=`, `?asr=`, `?clock=12h|24h`). Pass `--cors` (or `MIHRAB_CORS=1`) if browser dashboards on another origin fetch the API directly.
 
 ### Homelab integrations
 - **Home Assistant:** Zero-YAML MQTT Auto-Discovery (`--mqtt`), Home Assistant OS Add-on (`repository.yaml` + `homeassistant-addon/` with sidebar Ingress & Supervisor Mosquitto auto-discovery), `/api/ha` timestamp sensors, and a ready-to-import Adhan blueprint ([docs/ha-adhan-blueprint.yaml](docs/ha-adhan-blueprint.yaml)).
 - **Nextcloud:** Direct CalDAV calendar sync (`mihrab caldav-sync`), native HMAC-SHA256 Nextcloud Talk Bot alerts (`--talk-url` / `--talk-secret`), compact dashboard embed (`/?compact=1`), and RSS feed.
 - **Quran Tilawah (Subsonic):** Opt-in `--subsonic` server with on-demand local caching, byte-range seeking, and CLI cache management (`mihrab quran reciters|status|download|remove`).
-- **Push alerts & auto-sync:** Optional `--webhook <url>` (ntfy/Gotify/HA) with `--before <min>` and `--prayers <list>`, plus strictly opt-in `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) for weekly background correction-list updates.
+- **Push alerts & auto-sync:** Optional `--webhook <url>` (ntfy, Home Assistant, a script) with `--before <min>` and `--prayers <list>`, as JSON or, for ntfy, as a message; plus strictly opt-in `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) for weekly background updates of the correction list and the Hijri months.
 
 See [docs/homelab.md](docs/homelab.md) for copy-paste configs for Docker Compose, Home Assistant, Nextcloud, Homepage, Glance, ntfy, Subsonic players, Caddy, and Prometheus.
 
 ## Privacy & offline updates
 
-- **100% offline by default.** `mihrab` never guesses your location by IP, never phones home, and collects no analytics.
-- **Opt-in correction sync:** Run `mihrab sync` when you want to check `mihrab-methods`'s public correction feed on GitHub for newer certified years. Cached lists are stored in `$XDG_CACHE_HOME/mihrab/corrections/` and applied automatically offline.
+- **100% offline by default.** `mihrab` never guesses your location by IP, never phones home, and collects no analytics. The network is used only by what you turn on: `sync`, `quran download`, and `serve`'s alerts, calendar sync, MQTT and recitations.
+- **Opt-in correction sync:** Run `mihrab sync` when you want to check `mihrab-methods`'s public correction feed on GitHub for newer certified dates and Hijri months. Cached lists are stored in `$XDG_CACHE_HOME/mihrab/corrections/` and applied automatically offline.
 
 ## Related projects
 

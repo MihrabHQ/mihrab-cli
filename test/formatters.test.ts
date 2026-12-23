@@ -28,7 +28,7 @@ describe('formatters', () => {
     const loc = await resolveLocation({ authority: 'sweden', city: 'Stockholm' });
     const day = computeDay(loc, '2026-12-15');
     assert.ok(day.times);
-    const hijri = hijriDateFor('2026-12-15');
+    const hijri = hijriDateFor('2026-12-15', { id: 'ummalqura', offsetDays: 0 });
 
     const soonNow = new Date(day.times.asr.instant.getTime() - 10 * 60_000);
     const info = computeNextPrayer(loc, undefined, soonNow);
@@ -60,5 +60,23 @@ describe('formatters', () => {
     // Default ICS excludes sunrise -> 5 events
     const eventCount = (ics.match(/BEGIN:VEVENT/g) ?? []).length;
     assert.equal(eventCount, 5);
+    // RFC 5545: no line over 75 octets, and the unfolded text is whole.
+    for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75, line);
+  });
+
+  it('folds long lines between characters and never inside one', async () => {
+    const loc = await resolveLocation({ placeId: 'sweden:stockholm' });
+    const day = { ...computeDay(loc, '2026-12-15'), placeName: 'القاهرة '.repeat(20).trim() };
+    const ics = formatIcs({ days: [day] });
+    assert.ok(!ics.includes('\ufffd'));
+    for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75);
+    assert.ok(ics.replace(/\r\n /g, '').includes(day.placeName));
+  });
+
+  it('leaves METHOD out of an event that is stored on a server (CalDAV refuses it)', async () => {
+    const loc = await resolveLocation({ placeId: 'sweden:stockholm' });
+    const day = computeDay(loc, '2026-12-15');
+    assert.match(formatIcs({ days: [day] }), /METHOD:PUBLISH/);
+    assert.doesNotMatch(formatIcs({ days: [day], stored: true }), /METHOD:/);
   });
 });

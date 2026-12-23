@@ -8,8 +8,10 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
    from `mihrab-methods` (`timesFor` / `timesForRange`). Never alter a minute.
    Fallback calculations (`adhan`) are always labelled `fallback`.
 2. **Offline by default, zero telemetry.** No IP geolocation on startup, no
-   analytics, no background requests. Only `mihrab sync` touches the network,
-   reading `mihrab-methods`'s public correction feed.
+   analytics, no background requests. The network is touched only by what the
+   reader turns on: `sync` and `--auto-sync` (`mihrab-methods`'s public feeds),
+   `quran download` and `--subsonic` (the recitations), and the addresses given
+   to `--webhook`, `--mqtt`, `--talk-url` and `--caldav-url`.
 3. **Truthful wording.** Say "matches the published timetable of …", never
    "official", "the only", or "the first". Mihrab is independent of every
    authority.
@@ -21,4 +23,22 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
 - `unset NODE_ENV` before `npm ci` / `npm run`.
 - Keep runtime startup fast: load only the needed `mihrab-methods/<authority>`
   subpath for configured daily commands (`mihrab`, `mihrab next`, `mihrab watch`).
-- Run `npm run preflight` before considering work done.
+- **Never choose between places for the reader.** An ambiguous name is an error
+  that lists the places with their countries; every output says the country.
+- **A time zone comes from the place**, never from the computer.
+- Every option is in `src/options.ts`: the parser and the shell completions
+  both read it. The help text and the README say what it does.
+- The version is in `package.json`, `src/version.ts` and
+  `homeassistant-addon/config.yaml`; `test/release.test.ts` holds them equal.
+- `src/data/hijri.ts` is generated: `npm run build`, then
+  `node scripts/update-hijri.mjs <hijri.json> <monthStarts.json>`.
+- An authority new to `mihrab-methods` is added to `LOADERS` in
+  `src/engine/loader.ts` by name (the standalone programs carry only what is
+  imported by name) and to the count in the README.
+- Test a delivery (webhook, MQTT, CalDAV, Talk) against something that listens,
+  not only a stand-in for `fetch`: the stand-in took a header no server was
+  ever sent.
+- Run `npm run preflight` before considering work done. `MIHRAB_PARITY=full`
+  holds every listed place on every test date (about two minutes; CI runs it).
+- Publishing (a tag, npm, GHCR) only when the maintainer asks. A trial run that
+  publishes nothing: Actions → Release → Run workflow.

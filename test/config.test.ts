@@ -14,6 +14,23 @@ import {
 import { createStyle } from '../src/format/ansi.js';
 
 describe('config & sync', () => {
+  it('replaces a place whole, and keeps it when only the source is asked for', () => {
+    const file = { authority: 'sweden' as const, placeId: 'sweden:stockholm', city: 'Stockholm', clock: '12h' as const };
+    assert.deepEqual(mergeConfig(file, {}, { city: 'Oslo' }), { city: 'Oslo', clock: '12h' });
+    assert.deepEqual(mergeConfig(file, {}, { lat: 1, lon: 2 }), { lat: 1, lon: 2, clock: '12h' });
+    assert.deepEqual(mergeConfig(file, {}, { authority: 'diyanet' }), { ...file, authority: 'diyanet' });
+    assert.deepEqual(mergeConfig(file, {}, { method: 'mwl' }), {
+      placeId: 'sweden:stockholm', city: 'Stockholm', clock: '12h', method: 'mwl',
+    });
+    assert.deepEqual(mergeConfig(file, { city: 'Cairo' }, { clock: '24h' }), { city: 'Cairo', clock: '24h' });
+  });
+
+  it('refuses coordinates and an Asr that are not ones', () => {
+    assert.throws(() => parseEnvConfig({ MIHRAB_LAT: '91' }), /MIHRAB_LAT/);
+    assert.throws(() => parseEnvConfig({ MIHRAB_LON: 'east' }), /MIHRAB_LON/);
+    assert.throws(() => parseEnvConfig({ MIHRAB_ASR: 'hanfi' }), /Asr/);
+  });
+
   it('reads, writes, and merges config with flag > env > file precedence', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mihrab-cli-cfg-'));
     try {
@@ -54,7 +71,8 @@ describe('config & sync', () => {
         },
       );
       const parsed = JSON.parse(out) as Array<{ authority: string; status: string }>;
-      assert.equal(parsed.length, 1);
+      assert.deepEqual(parsed.map(p => p.authority), ['sweden', 'hijri']);
+      assert.ok(parsed.every(p => p.status === 'rejected' || p.status === 'error'));
       assert.equal(parsed[0]!.authority, 'sweden');
       assert.equal(parsed[0]!.status, 'rejected');
     } finally {

@@ -9,10 +9,11 @@ services:
       - "3847:3847"
     environment:
       MIHRAB_CITY: Stockholm
-      MIHRAB_AUTHORITY: sweden
+      # MIHRAB_COUNTRY: SE
       MIHRAB_TITLE: Mihrab Home
       # MIHRAB_BASE_URL: https://prayers.home.lan
       # MIHRAB_WEBHOOK_URL: https://ntfy.home.lan/prayers
+      # MIHRAB_WEBHOOK_FORMAT: ntfy
       # MIHRAB_BEFORE: "10"
       # MIHRAB_MQTT_URL: mqtt://mosquitto:1883
       # MIHRAB_MQTT_USER: homeassistant

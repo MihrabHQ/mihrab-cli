@@ -5,6 +5,7 @@ import { resolveLocation } from '../engine/resolver.js';
 import { addDays, computeRange, todayForLocation } from '../engine/schedule.js';
 import type { Style } from '../format/ansi.js';
 import { DEFAULT_ICS_PRAYERS, formatIcs } from '../format/ics.js';
+import { failureReason, type DeliveryFailure } from './webhook.js';
 
 export interface CaldavSyncOptions {
   url: string;
@@ -27,6 +28,8 @@ export interface CaldavSyncResult {
   total: number;
   uploaded: number;
   failed: number;
+  /** Why the first event that failed did. */
+  error: string | null;
 }
 
 export async function runCaldavSync(
@@ -52,8 +55,9 @@ export async function runCaldavSync(
   let total = 0;
   let uploaded = 0;
   let failed = 0;
+  let error: string | null = null;
 
-  for (const day of days) {
+  upload: for (const day of days) {
     if (!day.times) continue;
     for (const key of prayers) {
       total++;
@@ -64,6 +68,7 @@ export async function runCaldavSync(
         durationMinutes: opts.durationMinutes,
         busy: opts.busy,
         now,
+        stored: true,
       });
       const eventUrl = `${baseUrl}/mihrab-${day.date}-${key}.ics`;
       try {
@@ -74,24 +79,35 @@ export async function runCaldavSync(
             'Content-Type': 'text/calendar; charset=utf-8',
           },
           body: ics,
+          signal: AbortSignal.timeout(20_000),
         });
-        if (res.ok || res.status === 201 || res.status === 204) {
+        if (res.ok) {
           uploaded++;
-        } else {
-          failed++;
+          continue;
         }
-      } catch {
-        failed++;
+        error ??= `HTTP ${res.status}${await serverMessage(res)}`;
+      } catch (err) {
+        error ??= failureReason(err);
       }
+      failed++;
+      // Nothing got through and three were refused: the address or the password is wrong, not the event.
+      if (uploaded === 0 && failed >= 3) break upload;
     }
   }
 
-  const result: CaldavSyncResult = { from: todayIso, to: toIso, total, uploaded, failed };
+  const result: CaldavSyncResult = { from: todayIso, to: toIso, total, uploaded, failed, error };
   const output = opts.json
     ? JSON.stringify(result, null, 2)
-    : `${opts.style.green('CalDAV sync')}: uploaded ${uploaded}/${total} events (${todayIso}..${toIso})${failed > 0 ? opts.style.yellow(` — ${failed} failed`) : ''}`;
+    : `${failed > 0 ? opts.style.yellow('CalDAV sync') : opts.style.green('CalDAV sync')}: uploaded ${uploaded}/${total} events (${todayIso}..${toIso})${failed > 0 ? opts.style.yellow(` — ${failed} failed: ${error}`) : ''}`;
 
   return { result, output };
+}
+
+/** What a CalDAV server says was wrong (`<s:message>`), for the person who has to put it right. */
+async function serverMessage(res: Response): Promise<string> {
+  const body = await res.text().catch(() => '');
+  const said = /<(?:\w+:)?message>([^<]{1,300})</.exec(body)?.[1]?.trim();
+  return said ? ` (${said})` : '';
 }
 
 export interface NextcloudTalkOptions {
@@ -105,8 +121,11 @@ export interface NextcloudTalkOptions {
 /**
  * Sends a signed message to a Nextcloud Talk Bot endpoint
  * (`POST .../ocs/v2.php/apps/spreed/api/v1/bot/<token>/message`).
+ *
+ * What a bot SENDS is signed in `X-Nextcloud-Talk-Bot-Random` and `-Signature`;
+ * the same names without `Bot` are on what the server sends to a bot.
  */
-export async function sendNextcloudTalkMessage(opts: NextcloudTalkOptions): Promise<boolean> {
+export async function sendNextcloudTalkMessage(opts: NextcloudTalkOptions): Promise<DeliveryFailure> {
   const random = opts.randomHex ?? crypto.randomBytes(32).toString('hex');
   const signature = crypto
     .createHmac('sha256', opts.secret)
@@ -121,13 +140,14 @@ export async function sendNextcloudTalkMessage(opts: NextcloudTalkOptions): Prom
         'Content-Type': 'application/json',
         Accept: 'application/json',
         'OCS-APIRequest': 'true',
-        'X-Nextcloud-Talk-Random': random,
-        'X-Nextcloud-Talk-Signature': signature,
+        'X-Nextcloud-Talk-Bot-Random': random,
+        'X-Nextcloud-Talk-Bot-Signature': signature,
       },
       body: JSON.stringify({ message: opts.message }),
+      signal: AbortSignal.timeout(20_000),
     });
-    return res.ok;
-  } catch {
-    return false;
+    return res.ok ? null : `HTTP ${res.status}`;
+  } catch (err) {
+    return failureReason(err);
   }
 }

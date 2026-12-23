@@ -50,6 +50,31 @@ describe('Nextcloud integrations (CalDAV sync & Talk Bot)', () => {
     assert.ok(requests[0]!.body.includes('BEGIN:VCALENDAR'));
     assert.ok(requests[0]!.body.includes('TRANSP:OPAQUE'));
     assert.ok(requests[0]!.body.includes('TRIGGER:-PT10M'));
+    // Nextcloud answers 415 to a stored event that has a METHOD.
+    for (const r of requests) assert.ok(!r.body.includes('METHOD:'));
+  });
+
+  it('says why a server refused, and stops asking one that refuses everything', async () => {
+    let calls = 0;
+    const { result, output } = await runCaldavSync(
+      { placeId: 'sweden:stockholm' },
+      {
+        url: 'https://cloud.home.lan/dav/',
+        username: 'hassan',
+        password: 'wrong',
+        days: 30,
+        json: false,
+        style: createStyle(false),
+        fetchFn: async () => {
+          calls++;
+          return new Response('<d:error><s:message>Wrong password</s:message></d:error>', { status: 401 });
+        },
+      },
+    );
+    assert.equal(calls, 3);
+    assert.equal(result.uploaded, 0);
+    assert.equal(result.failed, result.total);
+    assert.match(output, /401.*Wrong password/);
   });
 
   it('signs Nextcloud Talk Bot messages with HMAC-SHA256', async () => {
@@ -75,10 +100,10 @@ describe('Nextcloud integrations (CalDAV sync & Talk Bot)', () => {
       },
     });
 
-    assert.equal(ok, true);
+    assert.equal(ok, null);
     assert.equal(capturedHeaders['OCS-APIRequest'], 'true');
-    assert.equal(capturedHeaders['X-Nextcloud-Talk-Random'], randomHex);
-    assert.equal(capturedHeaders['X-Nextcloud-Talk-Signature'], expectedSig);
+    assert.equal(capturedHeaders['X-Nextcloud-Talk-Bot-Random'], randomHex);
+    assert.equal(capturedHeaders['X-Nextcloud-Talk-Bot-Signature'], expectedSig);
     assert.deepEqual(JSON.parse(capturedBody), { message });
   });
 });

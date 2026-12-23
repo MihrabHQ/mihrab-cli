@@ -1,10 +1,12 @@
 import { PRAYER_KEYS, type PrayerKey } from 'mihrab-methods/core';
 import type { ClockFormat } from '../config.js';
-import type { HijriDate } from '../engine/hijri.js';
+import { hijriBasis, type HijriDate } from '../engine/hijri.js';
 import {
   PRAYER_LABELS,
+  distanceNote,
   formatDuration,
   formatTimeDisplay,
+  placeTitle,
   type NextPrayerInfo,
   type NightThirds,
   type ResolvedDay,
@@ -40,15 +42,18 @@ export function formatDayView(opts: {
   const { day, clock, style, hijri, nextInfo, night, showExtra, includeSeconds } = opts;
   const lines: string[] = [];
 
-  const titlePlace = style.bold(day.placeName);
+  const titlePlace = style.bold(placeTitle(day));
   const metaParts = [day.date];
   if (hijri) metaParts.push(hijri.formatted);
   lines.push(`${titlePlace}  ${style.dim(metaParts.join(' · '))}`);
   lines.push(style.dim(`${day.authorityLabel} · ${day.clock.label}`));
+  const far = distanceNote(day);
+  if (far) lines.push(style.yellow(`${day.placeName} is the ${far}`));
   lines.push('');
 
   if (!day.times) {
     lines.push(style.yellow('No prayer times available for this date.'));
+    if (day.note) lines.push(day.note);
     return lines.join('\n');
   }
 
@@ -91,12 +96,13 @@ export function formatDayView(opts: {
   if (nextInfo && nextInfo.nextDate !== day.date) {
     lines.push('');
     lines.push(
-      `${style.green('▶')} Next: ${style.bold(PRAYER_LABELS[nextInfo.next])} tomorrow at ${style.bold(formatTimeDisplay(nextInfo.nextTime.printed, clock))} (${formatDuration(nextInfo.msUntil, includeSeconds)})`,
+      `${style.green('▶')} Next: ${style.bold(PRAYER_LABELS[nextInfo.next])} ${nextInfo.nextDate < day.date ? 'tonight' : 'tomorrow'} at ${style.bold(formatTimeDisplay(nextInfo.nextTime.printed, clock))} (${formatDuration(nextInfo.msUntil, includeSeconds)})`,
     );
   }
 
   lines.push('');
   const statusLine = `Status: ${statusDescription(day)}`;
+  if (hijri) lines.push(style.dim(`Hijri: ${hijriBasis(hijri)}`));
   lines.push(
     day.status === 'certified'
       ? style.dim(statusLine)
@@ -126,7 +132,7 @@ export function formatRangeTable(opts: {
     ...PRAYER_KEYS.map(k => PRAYER_LABELS[k].padEnd(colW)),
   ].join(' ');
   const lines: string[] = [
-    `${style.bold(first.placeName)}  ${style.dim(`${first.authorityLabel} · ${first.clock.label}`)}`,
+    `${style.bold(placeTitle(first))}  ${style.dim(`${first.authorityLabel} · ${first.clock.label}`)}`,
     '',
     style.bold(header),
     style.dim('─'.repeat(header.length)),

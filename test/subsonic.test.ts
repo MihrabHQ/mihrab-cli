@@ -81,7 +81,7 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
 
     const coverRes = await fetch(`${baseUrl}/rest/getCoverArt?${authQ}&id=cover-balilah`);
     assert.equal(coverRes.status, 200);
-    assert.match(coverRes.headers.get('content-type') ?? '', /image\/svg\+xml/);
+    assert.match(coverRes.headers.get('content-type') ?? '', /image\/png/);
 
     // Client-compatibility endpoints (Symfonium, Feishin, Tempo, HA Music Assistant)
     const user = (await (await fetch(`${baseUrl}/rest/getUser?${authQ}&username=hassan&f=json`)).json()) as Record<string, any>;

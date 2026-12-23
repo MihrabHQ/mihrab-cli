@@ -1,5 +1,7 @@
 import { AUTHORITIES } from 'mihrab-methods/core';
 import { FALLBACK_METHODS } from '../config.js';
+import { OPTIONS } from '../options.js';
+import { WEBHOOK_FORMATS } from './webhook.js';
 
 const COMMANDS = [
   'today',
@@ -21,64 +23,27 @@ const COMMANDS = [
   'completions',
 ];
 
-const FLAGS = [
-  '--city',
-  '--lat',
-  '--lon',
-  '--authority',
-  '--method',
-  '--asr',
-  '--12h',
-  '--24h',
-  '--json',
-  '--plain',
-  '--csv',
-  '--ics',
-  '--alarm',
-  '--duration',
-  '--busy',
-  '--before',
-  '--prayers',
-  '--night',
-  '--extra',
-  '--waybar',
-  '--tmux',
-  '--polybar',
-  '--format',
-  '--on-prayer',
-  '--notify',
-  '--host',
-  '--port',
-  '--title',
-  '--base-url',
-  '--cors',
-  '--webhook',
-  '--mqtt',
-  '--mqtt-user',
-  '--mqtt-pass',
-  '--mqtt-prefix',
-  '--talk-url',
-  '--talk-secret',
-  '--caldav-url',
-  '--caldav-user',
-  '--caldav-pass',
-  '--days',
-  '--subsonic',
-  '--subsonic-user',
-  '--subsonic-pass',
-  '--quran-dir',
-  '--surahs',
-  '--auto-sync',
-  '--all',
-  '--no-color',
-  '--config',
-  '--help',
-  '--version',
-];
+/** What an option's value can be, where that is a list. */
+const VALUES: Partial<Record<keyof typeof OPTIONS, readonly string[]>> = {
+  authority: AUTHORITIES,
+  method: FALLBACK_METHODS,
+  asr: ['printed', 'shafii', 'hanafi'],
+  'webhook-format': WEBHOOK_FORMATS,
+};
+const OPTION_LIST = (Object.keys(OPTIONS) as (keyof typeof OPTIONS)[]).map(name => ({
+  name,
+  takesValue: OPTIONS[name].type === 'string',
+  values: VALUES[name],
+}));
+
+const FLAGS = Object.keys(OPTIONS).map(name => `--${name}`);
 
 export function runCompletions(shell?: string): string {
   const s = (shell ?? '').toLowerCase();
   if (s === 'bash') {
+    const bashCases = OPTION_LIST.filter(o => o.values)
+      .map(o => `    --${o.name})\n      COMPREPLY=( $(compgen -W "${o.values!.join(' ')}" -- "$cur") )\n      return 0\n      ;;`)
+      .join('\n');
     return `# bash completion for mihrab
 _mihrab_completions() {
   local cur prev
@@ -87,18 +52,7 @@ _mihrab_completions() {
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
 
   case "$prev" in
-    --authority)
-      COMPREPLY=( $(compgen -W "${AUTHORITIES.join(' ')}" -- "$cur") )
-      return 0
-      ;;
-    --method)
-      COMPREPLY=( $(compgen -W "${FALLBACK_METHODS.join(' ')}" -- "$cur") )
-      return 0
-      ;;
-    --asr)
-      COMPREPLY=( $(compgen -W "printed shafii hanafi" -- "$cur") )
-      return 0
-      ;;
+${bashCases}
     completions)
       COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") )
       return 0
@@ -115,7 +69,11 @@ complete -F _mihrab_completions mihrab`;
   }
 
   if (s === 'zsh') {
+    const zshOptions = OPTION_LIST.map(
+      o => `    '--${o.name}[${o.name}]${o.takesValue ? `:${o.name}:${o.values ? `(${o.values.join(' ')})` : ''}` : ''}' \\`,
+    ).join('\n');
     return `#compdef mihrab
+(( $+functions[compdef] )) || { autoload -Uz compinit && compinit }
 _mihrab() {
   local -a commands
   commands=(
@@ -138,19 +96,7 @@ _mihrab() {
     'completions:Print shell completion script'
   )
   _arguments -C \\
-    '--city[City name]:city:' \\
-    '--lat[Latitude]:lat:' \\
-    '--lon[Longitude]:lon:' \\
-    '--authority[Authority ID]:authority:(${AUTHORITIES.join(' ')})' \\
-    '--method[Fallback method]:method:(${FALLBACK_METHODS.join(' ')})' \\
-    '--asr[Asr choice]:asr:(printed shafii hanafi)' \\
-    '--12h[Use 12-hour clock]' \\
-    '--24h[Use 24-hour clock]' \\
-    '--json[JSON output]' \\
-    '--plain[Tab-separated plain output]' \\
-    '--no-color[Disable ANSI colors]' \\
-    '--help[Show help]' \\
-    '--version[Show version]' \\
+${zshOptions}
     '1:command:->cmd'
 
   case "$state" in
@@ -164,16 +110,10 @@ compdef _mihrab mihrab`;
     const lines = [
       '# fish completion for mihrab',
       ...COMMANDS.map(c => `complete -c mihrab -n "__fish_use_subcommand" -a "${c}"`),
-      `complete -c mihrab -l authority -xa "${AUTHORITIES.join(' ')}"`,
-      `complete -c mihrab -l method -xa "${FALLBACK_METHODS.join(' ')}"`,
-      'complete -c mihrab -l asr -xa "printed shafii hanafi"',
       'complete -c mihrab -n "__fish_seen_subcommand_from completions" -xa "bash zsh fish"',
-      'complete -c mihrab -l json -d "JSON output"',
-      'complete -c mihrab -l plain -d "Plain output"',
-      'complete -c mihrab -l waybar -d "Waybar JSON output"',
-      'complete -c mihrab -l ics -d "iCalendar output"',
-      'complete -c mihrab -l csv -d "CSV output"',
-      'complete -c mihrab -l no-color -d "Disable ANSI colors"',
+      ...OPTION_LIST.map(
+        o => `complete -c mihrab -l ${o.name}${o.values ? ` -xa "${o.values.join(' ')}"` : o.takesValue ? ' -x' : ''}`,
+      ),
     ];
     return lines.join('\n');
   }

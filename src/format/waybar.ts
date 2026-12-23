@@ -5,6 +5,7 @@ import {
   PRAYER_LABELS,
   formatDuration,
   formatTimeDisplay,
+  placeTitle,
   type NextPrayerInfo,
 } from '../engine/schedule.js';
 
@@ -28,7 +29,7 @@ export function formatWaybar(
     info.minutesUntil <= 1 ? 'now' : info.minutesUntil <= 15 ? 'soon' : 'normal';
 
   const tooltipLines: string[] = [
-    `${info.today.placeName} — ${info.today.date}${hijri ? ` (${hijri.formatted})` : ''}`,
+    `${placeTitle(info.today)} — ${info.today.date}${hijri ? ` (${hijri.formatted})` : ''}`,
   ];
   if (info.today.times) {
     for (const k of PRAYER_KEYS) {

@@ -5,13 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [18, 20, 22]
+        node: [18, 20, 22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,3 +24,38 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run preflight
+        env:
+          MIHRAB_PARITY: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 22 && 'full' || '' }}
+
+  # What a release ships, made and run on every push: each of them was broken while the tests were green.
+  binary:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+      - run: npm ci
+      - run: bun build ./src/entry.ts --compile --outfile=mihrab-bin
+      - run: node scripts/check-binary.mjs ./mihrab-bin
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: mihrab-cli:ci
+      - run: sh scripts/check-image.sh mihrab-cli:ci

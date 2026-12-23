@@ -1,7 +1,7 @@
 {
   "name": "mihrab-cli",
   "version": "0.1.0",
-  "description": "Offline-first Islamic prayer times CLI and status-bar companion, matching published local timetables to the minute via mihrab-methods.",
+  "description": "Offline-first Islamic prayer times on the command line, in status bars and on a home server, matching published local timetables to the minute via mihrab-methods.",
   "license": "MPL-2.0",
   "author": "Hassan El Ghamri",
   "type": "module",
@@ -10,7 +10,7 @@
   },
   "files": [
     "bin",
-    "dist",
+    "dist/src",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -45,14 +45,17 @@
     "node": ">=18"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node scripts/run-tests.mjs",
-    "preflight": "npm run typecheck && npm test"
+    "preflight": "npm test",
+    "prepack": "npm run build"
   },
   "dependencies": {
+    "@photostructure/tz-lookup": "^11.8.0",
     "adhan": "^4.4.3",
-    "mihrab-methods": "^1.38.2",
+    "mihrab-methods": "^1.39.9",
     "mqtt": "^5.18.0"
   },
   "devDependencies": {

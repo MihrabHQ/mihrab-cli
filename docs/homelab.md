@@ -129,6 +129,7 @@ http://mihrab:3847/calendar.ics?days=30&alarm=10
 
 ## 3. Nextcloud
 
+- **[Mihrab for Nextcloud](https://github.com/MihrabHQ/mihrab-nextcloud):** an app with the times on the dashboard for the city each person chooses, and recitations of the Quran for Subsonic music players. Install it, and press **Look for it** in its settings to find this server. What follows works without the app.
 - **Direct CalDAV Calendar Sync (writable calendar, instant phone sync via DAVx5 / iOS):**
   Create a Nextcloud App Password under **Personal settings → Security → Devices & sessions**, then push upcoming prayer times straight into a Nextcloud calendar:
   ```sh

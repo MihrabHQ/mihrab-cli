@@ -143,7 +143,19 @@ Or with Docker Compose:
 docker compose up -d
 ```
 
-Or on **HexOS**: Custom Install in Expert Mode, with [hexos/mihrab.json](hexos/mihrab.json).
+On **HexOS** it has an install script, [hexos/mihrab.json](hexos/mihrab.json), which is [waiting to be taken into the HexOS catalogue](https://github.com/eshtek/hexos-app-catalog/pull/318). Until it is there, add it as a custom app in TrueNAS, with this as its Compose YAML; the same goes for TrueNAS itself:
+
+```yaml
+services:
+  mihrab:
+    image: ghcr.io/mihrabhq/mihrab-cli:latest
+    restart: unless-stopped
+    command: ["serve", "--host", "0.0.0.0"]
+    environment:
+      MIHRAB_CITY: Stockholm
+    ports:
+      - "3847:3847"
+```
 
 Without a city, or with one that is not found, the server starts all the same and lets you choose one on its page.
 
@@ -167,7 +179,7 @@ Every endpoint defaults to your configured location and accepts query overrides 
 
 ### Homelab integrations
 - **Home Assistant:** Zero-YAML MQTT Auto-Discovery (`--mqtt`), Home Assistant OS Add-on (`repository.yaml` + `homeassistant-addon/` with sidebar Ingress & Supervisor Mosquitto auto-discovery), `/api/ha` timestamp sensors, and a ready-to-import Adhan blueprint ([docs/ha-adhan-blueprint.yaml](docs/ha-adhan-blueprint.yaml)).
-- **Nextcloud:** Direct CalDAV calendar sync (`mihrab caldav-sync`), native HMAC-SHA256 Nextcloud Talk Bot alerts (`--talk-url` / `--talk-secret`), compact dashboard embed (`/?compact=1`), and RSS feed.
+- **Nextcloud:** [Mihrab for Nextcloud](https://github.com/MihrabHQ/mihrab-nextcloud), an app with the times on the dashboard and the Quran in music players, takes its times from this server or program. Without the app: direct CalDAV calendar sync (`mihrab caldav-sync`), native HMAC-SHA256 Nextcloud Talk Bot alerts (`--talk-url` / `--talk-secret`), compact dashboard embed (`/?compact=1`), and RSS feed.
 - **Quran Tilawah (Subsonic):** Opt-in `--subsonic` server with on-demand local caching, byte-range seeking, and CLI cache management (`mihrab quran reciters|status|download|remove`).
 - **Push alerts & auto-sync:** Optional `--webhook <url>` (ntfy, Home Assistant, a script) with `--before <min>` and `--prayers <list>`, as JSON or, for ntfy, as a message; plus strictly opt-in `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) for weekly background updates of the correction list and the Hijri months.
 
@@ -181,6 +193,7 @@ See [docs/homelab.md](docs/homelab.md) for copy-paste configs for Docker Compose
 ## Related projects
 
 - [**Mihrab**](https://github.com/MihrabHQ/Mihrab) — the open-source prayer times, Quran, and hadith app for Android, iOS, macOS, Linux, Windows, and Web.
+- [**Mihrab for Nextcloud**](https://github.com/MihrabHQ/mihrab-nextcloud) — prayer times on the dashboard and recitations of the Quran for Subsonic music players, on your own Nextcloud, with the times from `mihrab-cli`.
 - [**mihrab-methods**](https://github.com/MihrabHQ/mihrab-methods) — the underlying calculation library, ports (Python, Swift, Kotlin, Dart), and free HTTP API.
 
 Mihrab is independent and not affiliated with any religious authority.

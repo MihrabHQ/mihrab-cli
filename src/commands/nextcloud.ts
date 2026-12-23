@@ -52,7 +52,7 @@ export async function runCaldavSync(
   const auth = `Basic ${Buffer.from(`${opts.username}:${opts.password}`, 'utf8').toString('base64')}`;
   const fetchFn = opts.fetchFn ?? fetch;
 
-  let total = 0;
+  const total = days.filter(d => d.times).length * prayers.length;
   let uploaded = 0;
   let failed = 0;
   let error: string | null = null;
@@ -60,7 +60,6 @@ export async function runCaldavSync(
   upload: for (const day of days) {
     if (!day.times) continue;
     for (const key of prayers) {
-      total++;
       const ics = formatIcs({
         days: [day],
         prayers: [key],
@@ -98,7 +97,7 @@ export async function runCaldavSync(
   const result: CaldavSyncResult = { from: todayIso, to: toIso, total, uploaded, failed, error };
   const output = opts.json
     ? JSON.stringify(result, null, 2)
-    : `${failed > 0 ? opts.style.yellow('CalDAV sync') : opts.style.green('CalDAV sync')}: uploaded ${uploaded}/${total} events (${todayIso}..${toIso})${failed > 0 ? opts.style.yellow(` — ${failed} failed: ${error}`) : ''}`;
+    : `${failed > 0 ? opts.style.yellow('CalDAV sync') : opts.style.green('CalDAV sync')}: uploaded ${uploaded}/${total} events (${todayIso}..${toIso})${failed > 0 ? opts.style.yellow(` — ${uploaded === 0 && failed < total ? 'stopped' : `${failed} failed`}: ${error}`) : ''}`;
 
   return { result, output };
 }

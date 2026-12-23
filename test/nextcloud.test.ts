@@ -73,8 +73,9 @@ describe('Nextcloud integrations (CalDAV sync & Talk Bot)', () => {
     );
     assert.equal(calls, 3);
     assert.equal(result.uploaded, 0);
-    assert.equal(result.failed, result.total);
-    assert.match(output, /401.*Wrong password/);
+    assert.equal(result.failed, 3);
+    assert.equal(result.total, 150);
+    assert.match(output, /stopped: HTTP 401 \(Wrong password\)/);
   });
 
   it('signs Nextcloud Talk Bot messages with HMAC-SHA256', async () => {

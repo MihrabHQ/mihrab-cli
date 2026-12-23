@@ -72,4 +72,13 @@ describe('Home Assistant state & MQTT auto-discovery', () => {
     assert.equal(ramadanCfg.payload_on, 'ON');
     assert.equal(ramadanCfg.payload_off, 'OFF');
   });
+
+  it('keeps the same sensors when the place is changed', async () => {
+    const ids = async (placeId: string) =>
+      buildMqttDiscoveryMessages(buildHaState(await resolveLocation({ placeId }), {}), { version: '0' }).map(m => {
+        const c = JSON.parse(m.payload);
+        return [m.topic, c.unique_id, c.device.identifiers, c.device.name].join(' ');
+      });
+    assert.deepEqual(await ids('sweden:stockholm'), await ids('norway:NO1505'));
+  });
 });

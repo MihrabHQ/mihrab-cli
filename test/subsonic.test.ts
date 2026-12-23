@@ -24,8 +24,15 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
         username: 'hassan',
         password: 'secret',
         quranDir: tmpCache,
-        fetchFn: async () => {
+        fetchFn: async (_url, init) => {
           upstreamCalls++;
+          const range = /bytes=(\d+)-(\d+)/.exec(String((init?.headers as Record<string, string> | undefined)?.Range));
+          if (range) {
+            return new Response(fakeMp3.subarray(Number(range[1]), Number(range[2]) + 1), {
+              status: 206,
+              headers: { 'content-range': `bytes ${range[1]}-${range[2]}/${fakeMp3.length}` },
+            });
+          }
           return new Response(fakeMp3, { status: 200 });
         },
       },
@@ -119,5 +126,42 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
     const buf2 = Buffer.from(await res2.arrayBuffer());
     assert.deepEqual(buf2, fakeMp3.subarray(0, 10));
     assert.equal(upstreamCalls, 1);
+  });
+
+  const ask = async (q: string) =>
+    ((await (await fetch(`${baseUrl}/rest/${q}${q.includes('?') ? '&' : '?'}${authQ}&f=json`)).json()) as Record<string, any>)[
+      'subsonic-response'
+    ];
+
+  it('sends the fields the protocol requires, without which a client refuses the answer', async () => {
+    assert.equal((await ask('getArtists')).artists.ignoredArticles, '');
+    const { indexes } = await ask('getIndexes');
+    assert.equal(indexes.ignoredArticles, '');
+    assert.ok(Number.isInteger(indexes.lastModified));
+    assert.match((await ask('getAlbum?id=album-balilah')).album.created, /^\d{4}-/);
+    assert.equal((await ask('getUser?username=hassan')).user.videoConversionRole, false);
+    assert.equal((await ask('getAlbumList?type=newest')).albumList.album[0].isDir, true);
+    assert.equal((await ask('getPlayQueue')).playQueue.username, 'hassan');
+    assert.equal((await ask('getSomethingElse')).status, 'failed');
+  });
+
+  it('gives the whole library a page at a time to an empty search', async () => {
+    const seen = new Set<string>();
+    for (let offset = 0; ; offset += 500) {
+      const r = (await ask(`search3?query=&songCount=500&songOffset=${offset}&artistCount=0&albumCount=0`)).searchResult3;
+      assert.equal(r.artist.length, 0);
+      for (const s of r.song) seen.add(s.id);
+      if (r.song.length < 500) break;
+    }
+    assert.equal(seen.size, 13 * 114);
+  });
+
+  it('passes on a seek into a surah it has not kept, and does not keep the part', async () => {
+    const url = `${baseUrl}/rest/stream?${authQ}&id=song-balilah-002`;
+    const part = await fetch(url, { headers: { Range: 'bytes=5-9' } });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-range'), `bytes 5-9/${fakeMp3.length}`);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), fakeMp3.subarray(5, 10));
+    assert.deepEqual(Buffer.from(await (await fetch(url)).arrayBuffer()), fakeMp3);
   });
 });

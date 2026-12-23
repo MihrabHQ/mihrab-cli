@@ -22,3 +22,4 @@ All notable changes to `mihrab-cli` are recorded here.
   - ʿIshāʾ after midnight stays the next prayer until it comes, in every output and alert.
   - Hijri dates in the prayer source's own calendar where it has one (`--hijri`, `hijriOffset`), naming the calendar and any month that is only predicted.
   - Standalone programs for Linux, macOS and Windows.
+  - Home Assistant keeps the same sensors when the place is changed.

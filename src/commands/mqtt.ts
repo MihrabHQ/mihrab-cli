@@ -38,11 +38,12 @@ export function buildMqttDiscoveryMessages(
   const baseTopic = (opts.baseTopic || 'mihrab').replace(/\/+$/, '');
   const stateTopic = `${baseTopic}/state`;
   const availTopic = `${baseTopic}/status`;
-  const devSlug = slug(state.place_id ?? state.place);
+  // Not of the place: the sensors are the same ones when another city is set, and an automation keeps its own.
+  const deviceId = slug(baseTopic);
 
   const device = {
-    identifiers: [`mihrab_${devSlug}`],
-    name: `Mihrab (${state.place})`,
+    identifiers: [deviceId],
+    name: 'Mihrab',
     manufacturer: 'Mihrab',
     model: 'mihrab-cli',
     sw_version: opts.version,
@@ -68,6 +69,7 @@ export function buildMqttDiscoveryMessages(
     { key: 'next_prayer_time', name: 'Next Prayer Time', valueTemplate: '{{ value_json.next_prayer_time }}', deviceClass: 'timestamp', icon: 'mdi:clock-outline' },
     { key: 'current_prayer', name: 'Current Prayer', valueTemplate: '{{ value_json.current_prayer_label or "None" }}', icon: 'mdi:hands-pray' },
     { key: 'hijri', name: 'Hijri Date', valueTemplate: '{{ value_json.hijri }}', icon: 'mdi:calendar-month' },
+    { key: 'place', name: 'Place', valueTemplate: '{{ value_json.place }}', icon: 'mdi:map-marker' },
     { key: 'qibla', name: 'Qibla Bearing', valueTemplate: '{{ value_json.qibla_bearing }}', unit: '°', icon: 'mdi:compass' },
   ];
 
@@ -92,7 +94,7 @@ export function buildMqttDiscoveryMessages(
       retain: true,
       payload: JSON.stringify({
         name: s.name,
-        unique_id: `${devSlug}_${objectId}`,
+        unique_id: `${deviceId}_${s.key}`,
         ...entityId('sensor', objectId),
         state_topic: stateTopic,
         availability_topic: availTopic,
@@ -112,7 +114,7 @@ export function buildMqttDiscoveryMessages(
       retain: true,
       payload: JSON.stringify({
         name: b.name,
-        unique_id: `${devSlug}_${objectId}`,
+        unique_id: `${deviceId}_${b.key}`,
         ...entityId('binary_sensor', objectId),
         state_topic: stateTopic,
         availability_topic: availTopic,

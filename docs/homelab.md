@@ -44,8 +44,8 @@ volumes:
 
 ### Option A: Zero-YAML MQTT Auto-Discovery (Recommended)
 Pass `--mqtt mqtt://your-broker:1883` (or set `MIHRAB_MQTT_URL`, `MIHRAB_MQTT_USER`, `MIHRAB_MQTT_PASS` in Docker Compose or the HAOS Add-on). A single **Mihrab** device appears automatically in **Settings → Devices & services → MQTT** with:
-- Timestamp sensors: `Fajr`, `Sunrise`, `Dhuhr`, `Asr`, `Maghrib`, `Isha`, `Islamic Midnight`, `Last Third of Night`, `Next Prayer Time`
-- Status sensors: `Next Prayer`, `Current Prayer`, `Hijri Date`, `Qibla Bearing`
+- Timestamp sensors: `Fajr`, `Sunrise`, `Dhuhr`, `Asr`, `Maghrib`, `Isha`, `Islamic Midnight`, `Last Third of Night`, `Next Prayer Time` (`sensor.mihrab_fajr`, `sensor.mihrab_next_prayer_time`, …: the same ones when you change the place)
+- Status sensors: `Next Prayer`, `Current Prayer`, `Hijri Date`, `Place`, `Qibla Bearing`
 - Binary sensors: `Ramadan`, `Friday`, `Last Third of Night Active`, `Timetable Certified`
 
 ### Option B: Home Assistant OS (HAOS) Add-on
@@ -141,8 +141,9 @@ http://mihrab:3847/calendar.ics?days=30&alarm=10
   Or set `MIHRAB_CALDAV_URL`, `MIHRAB_CALDAV_USER`, and `MIHRAB_CALDAV_PASS` on `mihrab serve` to keep the calendar synced automatically every week.
 - **Read-only `.ics` Calendar Subscription:**
   In **Calendar** → **+ New calendar** → **New subscription from link**, paste `http://mihrab:3847/calendar.ics?days=60&alarm=10`.
+  Nextcloud refuses addresses on your own network until you allow them: `occ config:app:set dav webcalAllowLocalAccess --value yes`.
 - **Native Nextcloud Talk Bot Alerts:**
-  Register a Nextcloud Talk bot (`occ talk:bot:install "Mihrab" "<secret>" "" --feature response`), add it to your family room, and set `MIHRAB_NEXTCLOUD_TALK_URL` (`https://cloud.home.lan/ocs/v2.php/apps/spreed/api/v1/bot/<token>/message`) + `MIHRAB_NEXTCLOUD_TALK_SECRET` on `mihrab serve`. Mihrab signs every alert with HMAC-SHA256 automatically (supports `--before` and `--prayers`).
+  Register a Nextcloud Talk bot (`occ talk:bot:install "Mihrab" "<secret>" "https://mihrab.invalid" --feature response`; the secret has at least 40 characters, and the address is required but not used by a bot that only sends), add it to your family room (**Conversation settings → Bots**, or `occ talk:bot:setup <bot id> <token>`; the token is the end of the room's address), and set `MIHRAB_NEXTCLOUD_TALK_URL` (`https://cloud.home.lan/ocs/v2.php/apps/spreed/api/v1/bot/<token>/message`) + `MIHRAB_NEXTCLOUD_TALK_SECRET` on `mihrab serve`. Mihrab signs every alert with HMAC-SHA256 automatically (supports `--before` and `--prayers`).
 - **Nextcloud External Sites / Dashboard Embed:**
   In **Administration settings → External sites**, add `http://mihrab:3847/?compact=1` (or your HTTPS reverse-proxy URL) to embed a clean, zero-JS dark/light prayer dashboard directly inside Nextcloud.
 - **Nextcloud News (RSS):**

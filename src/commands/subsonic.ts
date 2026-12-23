@@ -116,6 +116,20 @@ export function checkSubsonicAuth(params: URLSearchParams, opts: SubsonicOptions
   return false;
 }
 
+/** The day the recitations were listed here: the protocol asks for one, and nothing is made of it. */
+const CREATED = '2026-01-01T00:00:00.000Z';
+
+/** One page of a list, as `<name>Count` and `<name>Offset` ask for it (search2, search3). */
+function page<T>(list: readonly T[], params: URLSearchParams, name: string): T[] {
+  const whole = (key: string, otherwise: number) => {
+    const raw = params.get(key);
+    const n = raw === null || raw === '' ? NaN : Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : otherwise;
+  };
+  const offset = whole(`${name}Offset`, 0);
+  return list.slice(offset, offset + Math.min(500, whole(`${name}Count`, 20)));
+}
+
 function artistObj(r: ReciterEntry) {
   return {
     id: `artist-${r.id}`,
@@ -134,6 +148,7 @@ function albumObj(r: ReciterEntry) {
     coverArt: `cover-${r.id}`,
     songCount: 114,
     duration: 0,
+    created: CREATED,
     genre: 'Quran',
   };
 }
@@ -269,6 +284,7 @@ export async function handleSubsonicRequest(
           streamRole: true,
           jukeboxRole: false,
           shareRole: false,
+          videoConversionRole: false,
         },
       });
     return true;
@@ -333,7 +349,10 @@ export async function handleSubsonicRequest(
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, artist]) => ({ name, artist }));
     const key = endpoint === 'getArtists' ? 'artists' : 'indexes';
-    reply({ [key]: { index } });
+    // Both have the articles to leave out when sorting, and getIndexes the time of the last change: clients refuse
+    // an answer without them (Music Assistant's library did).
+    const lastModified = Date.parse(CREATED);
+    reply({ [key]: { ignoredArticles: '', ...(endpoint === 'getIndexes' ? { lastModified } : {}), index } });
     return true;
   }
 
@@ -375,7 +394,10 @@ export async function handleSubsonicRequest(
   if (endpoint === 'getAlbumList' || endpoint === 'getAlbumList2') {
     const size = Math.min(100, Math.max(1, Number(params.get('size') ?? 50) || 50));
     const offset = Math.max(0, Number(params.get('offset') ?? 0) || 0);
-    const albums = RECITERS.slice(offset, offset + size).map(albumObj);
+    const albums = RECITERS.slice(offset, offset + size).map(a =>
+      // By folder (getAlbumList), an album is a directory with a title.
+      endpoint === 'getAlbumList2' ? albumObj(a) : { ...albumObj(a), parent: `artist-${a.id}`, isDir: true, title: albumObj(a).name },
+    );
     const key = endpoint === 'getAlbumList2' ? 'albumList2' : 'albumList';
     reply({ [key]: { album: albums } });
     return true;
@@ -408,26 +430,61 @@ export async function handleSubsonicRequest(
     const matchingReciters = q
       ? RECITERS.filter(r => r.name.toLowerCase().includes(q) || r.riwayah.toLowerCase().includes(q))
       : [...RECITERS];
-    const matchingSurahNums: number[] = [];
-    if (q) {
-      SURAH_NAMES.forEach((name, idx) => {
-        const num = idx + 1;
-        if (name.toLowerCase().includes(q) || String(num) === q) {
-          matchingSurahNums.push(num);
-        }
-      });
-    }
-    const songs = matchingSurahNums.slice(0, 10).flatMap(num =>
-      RECITERS.slice(0, 5).map(r => songObj(r, num)),
+    // An empty query is how a player reads the whole library, a page at a time (Symfonium does).
+    const surahs = SURAH_NAMES.map((name, i) => ({ name: name.toLowerCase(), num: i + 1 })).filter(
+      x => !q || x.name.includes(q) || String(x.num) === q || String(x.num).padStart(3, '0') === q,
     );
+    const songs = RECITERS.flatMap(r => surahs.map(x => ({ r, num: x.num })));
     const key = endpoint === 'search3' ? 'searchResult3' : 'searchResult2';
     reply({
         [key]: {
-          artist: matchingReciters.map(artistObj),
-          album: matchingReciters.map(albumObj),
-          song: songs,
+          artist: page(matchingReciters, params, 'artist').map(artistObj),
+          album: page(matchingReciters, params, 'album').map(albumObj),
+          song: page(songs, params, 'song').map(x => songObj(x.r, x.num)),
         },
       });
+    return true;
+  }
+
+  // What a player asks on its way to playing, where there is nothing to tell: an empty answer, and not an error it shows.
+  const nothing: Record<string, unknown> = {
+    getNowPlaying: { nowPlaying: { entry: [] } },
+    getBookmarks: { bookmarks: { bookmark: [] } },
+    getPodcasts: { podcasts: { channel: [] } },
+    getNewestPodcasts: { newestPodcasts: { episode: [] } },
+    getInternetRadioStations: { internetRadioStations: { internetRadioStation: [] } },
+    getSimilarSongs: { similarSongs: { song: [] } },
+    getSimilarSongs2: { similarSongs2: { song: [] } },
+    getArtistInfo: { artistInfo: {} },
+    getArtistInfo2: { artistInfo2: {} },
+    getAlbumInfo: { albumInfo: {} },
+    getAlbumInfo2: { albumInfo: {} },
+    getLyrics: { lyrics: {} },
+    getLyricsBySongId: { lyricsList: { structuredLyrics: [] } },
+    getShares: { shares: { share: [] } },
+    getPlayQueue: { playQueue: { username: opts.username ?? '', changed: CREATED, changedBy: '', entry: [] } },
+  };
+  if (Object.hasOwn(nothing, endpoint)) {
+    reply(nothing[endpoint] as Record<string, unknown>);
+    return true;
+  }
+
+  if (endpoint === 'getScanStatus') {
+    reply({ scanStatus: { scanning: false, count: RECITERS.length * 114 } });
+    return true;
+  }
+
+  if (endpoint === 'getTopSongs' || endpoint === 'getSongsByGenre') {
+    const from = RECITERS.filter(r =>
+      endpoint === 'getTopSongs' ? r.name === params.get('artist') : (params.get('genre') ?? '').toLowerCase() === 'quran',
+    );
+    const count = Math.min(500, Math.max(1, Number(params.get('count')) || (endpoint === 'getTopSongs' ? 50 : 10)));
+    const offset = Math.max(0, Number(params.get('offset')) || 0);
+    const song = from
+      .flatMap(r => SURAH_NAMES.map((_, i) => ({ r, num: i + 1 })))
+      .slice(offset, offset + count)
+      .map(x => songObj(x.r, x.num));
+    reply(endpoint === 'getTopSongs' ? { topSongs: { song } } : { songsByGenre: { song } });
     return true;
   }
 
@@ -462,7 +519,16 @@ export async function handleSubsonicRequest(
     const fetchFn = opts.fetchFn ?? fetch;
     const upstreamUrl = surahUrl(parsed.reciter, parsed.surah);
     try {
-      const upstream = await fetchFn(upstreamUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET' });
+      const waiting = new AbortController();
+      const timer = setTimeout(() => waiting.abort(new Error('no answer in 30 seconds')), 30_000);
+      // A seek into a surah not kept yet is passed on: the whole of it from the start is not what was asked for.
+      const seek = req.headers.range && !/^bytes=0-$/.test(req.headers.range.trim()) ? req.headers.range : undefined;
+      const upstream = await fetchFn(upstreamUrl, {
+        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+        signal: waiting.signal,
+        ...(seek ? { headers: { Range: seek } } : {}),
+      }).finally(() => clearTimeout(timer));
+      const partial = upstream.status === 206;
       if (!upstream.ok) {
         reply({ error: { code: 0, message: `Upstream audio returned ${upstream.status}.` } }, 'failed');
         return true;
@@ -472,10 +538,11 @@ export async function handleSubsonicRequest(
         'Content-Type': 'audio/mpeg',
         'Accept-Ranges': 'bytes',
         ...(upstreamLen ? { 'Content-Length': upstreamLen } : {}),
+        ...(partial ? { 'Content-Range': upstream.headers.get('content-range') ?? '' } : {}),
         ...corsHeaders,
       };
       if (req.method === 'HEAD') {
-        res.writeHead(200, headers);
+        res.writeHead(partial ? 206 : 200, headers);
         res.end();
         return true;
       }
@@ -484,6 +551,7 @@ export async function handleSubsonicRequest(
       let tmpPath: string | null = null;
       let cacheStream: fs.WriteStream | null = null;
       try {
+        if (partial) throw new Error('a part is not kept');
         fs.mkdirSync(localDir, { recursive: true });
         tmpPath = `${localPath}.tmp.${process.pid}.${Date.now()}`;
         cacheStream = fs.createWriteStream(tmpPath);
@@ -495,7 +563,7 @@ export async function handleSubsonicRequest(
         cacheStream = null;
       }
 
-      res.writeHead(200, headers);
+      res.writeHead(partial ? 206 : 200, headers);
       if (upstream.body) {
         const reader = upstream.body.getReader();
         let aborted = false;

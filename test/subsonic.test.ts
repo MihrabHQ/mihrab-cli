@@ -58,7 +58,8 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
 
   after(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
-    fs.rmSync(tmpCache, { recursive: true, force: true });
+    // The server is done with a file a moment after the player is, and Windows removes no folder with an open one in it.
+    fs.rmSync(tmpCache, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
 
   it('rejects bad credentials and accepts MD5 token auth in JSON and XML', async () => {

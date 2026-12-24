@@ -59,7 +59,8 @@ describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
   after(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
     // The server is done with a file a moment after the player is, and Windows removes no folder with an open one in it.
-    fs.rmSync(tmpCache, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    // Not `rmSync`: between its tries it holds up this process, and the server in it, which then never closes the file.
+    await fs.promises.rm(tmpCache, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
 
   it('rejects bad credentials and accepts MD5 token auth in JSON and XML', async () => {

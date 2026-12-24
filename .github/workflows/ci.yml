@@ -8,17 +8,20 @@ on:
 permissions:
   contents: read
 
+# macOS is one job, and on Intel. GitHub drops a job no Mac took within half an
+# hour and marks the run failed, whatever `continue-on-error` says: of six jobs
+# on `macos-latest` one or two were dropped at every push.
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [18, 20, 22, 24]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -32,14 +35,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -54,19 +57,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - if: runner.os != 'Windows'
-        run: |
-          export MIHRAB_DIR="$RUNNER_TEMP/bin"
-          sh install.sh && sh install.sh
-          "$MIHRAB_DIR/mihrab" --city Stockholm --plain
-          sh install.sh uninstall
-          test ! -e "$MIHRAB_DIR/mihrab"
+      - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
         run: |
+          sh scripts/check-install.sh
           shellcheck install.sh
           docker run --rm -v "$PWD:/w:ro" alpine sh -c 'apk add -q libstdc++ && sh /w/install.sh && mihrab --city Stockholm --plain'
       - if: runner.os == 'Windows'
@@ -84,12 +81,29 @@ jobs:
           Get-Content -Raw install.ps1 | Invoke-Expression
           mihrab --version
 
+  # The tests, the program and the install line, one after another on the one Mac.
+  macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+      - run: npm ci
+      - run: npm run preflight
+      - run: bun build ./src/entry.ts --compile --outfile=mihrab-bin
+      - run: node scripts/check-binary.mjs ./mihrab-bin
+      - run: node scripts/check-update.mjs
+      - run: sh scripts/check-install.sh
+
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
           context: .
           load: true

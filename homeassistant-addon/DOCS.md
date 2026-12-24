@@ -1,6 +1,6 @@
 # Mihrab Prayer Times — Home Assistant Add-on
 
-Offline-first Islamic prayer times server matching the published timetables of 28 national and regional authorities to the minute via `mihrab-methods`.
+Offline-first Islamic prayer times (Salah / Namaz), Qibla, Hijri, Ramadan, and Quran OpenSubsonic server matching the published timetables of 28 national and regional authorities to the minute via `mihrab-methods`.
 
 ## Installation
 

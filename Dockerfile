@@ -7,6 +7,13 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine AS runtime
+LABEL org.opencontainers.image.title="mihrab-cli" \
+      org.opencontainers.image.description="Offline-first Islamic prayer times (Salah/Namaz), Qibla, Hijri & Ramadan CLI and self-hosted homelab server — matching 28 published timetables, with Home Assistant MQTT, Nextcloud CalDAV, iCalendar & Quran OpenSubsonic streaming." \
+      org.opencontainers.image.url="https://mihrab.elghamri.se/" \
+      org.opencontainers.image.source="https://github.com/MihrabHQ/mihrab-cli" \
+      org.opencontainers.image.documentation="https://github.com/MihrabHQ/mihrab-cli/blob/main/docs/homelab.md" \
+      org.opencontainers.image.licenses="MPL-2.0"
+
 WORKDIR /app
 ENV NODE_ENV=production \
     MIHRAB_CONTAINER=1 \

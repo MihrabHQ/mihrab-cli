@@ -12,13 +12,21 @@
     "keywords": [
       "prayer times",
       "salah",
+      "salat",
+      "namaz",
       "adhan",
       "islam",
       "muslim",
       "quran",
+      "subsonic",
+      "opensubsonic",
       "ramadan",
       "hijri",
-      "qibla"
+      "qibla",
+      "icalendar",
+      "home-assistant",
+      "mqtt",
+      "nextcloud"
     ],
     "homepage": "https://github.com/MihrabHQ/mihrab-cli",
     "sources": [

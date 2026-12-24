@@ -1,6 +1,6 @@
 {
   "name": "mihrab-cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Offline-first Islamic prayer times on the command line, in status bars and on a home server, matching published local timetables to the minute via mihrab-methods.",
   "license": "MPL-2.0",
   "author": "Hassan El Ghamri",

@@ -4,6 +4,8 @@ All notable changes to `mihrab-cli` are recorded here.
 
 ## Unreleased
 
+## 0.2.0 (2026-12-24)
+
 ### Added
 - `mihrab update` puts the newest version in the place of the old one, after its checksum and a trial run; `--check` only looks. Installed by npm, Homebrew, Scoop or as a container, it says how those are updated.
 - One line installs it on Linux and macOS, and one on Windows, and the same line updates (`install.sh`, `install.ps1`).

@@ -11,7 +11,7 @@ All notable changes to `mihrab-cli` are recorded here.
 - `mihrab update` and `mihrab sync` give up on a server that does not answer.
 
 ### Changed
-- Faster in a status bar: `mihrab next` no longer reads the server and the recitations at every start (about a third less time).
+- Faster in a status bar: `mihrab next` no longer reads the server and the recitations at every start (about 20 ms less each time).
 - `mihrab serve` looks up its own place once, and not at every request.
 
 ## 0.2.0 (2026-12-24)

@@ -100,6 +100,8 @@ export function formatHtmlDashboard(opts: {
   clock: ClockFormat;
   refreshSeconds?: number;
   compact?: boolean;
+  /** A version that is newer than this one. */
+  update?: string | null;
 }): string {
   const { title, day, nextInfo, hijri, night, qibla, clock, compact } = opts;
   const refresh = opts.refreshSeconds ?? 60;
@@ -158,7 +160,8 @@ ${pageStyle(Boolean(compact))}
         <a href="calendar.ics">Subscribe .ics</a>
         <a href="feed.xml">RSS feed</a>
         <a href="metrics">Prometheus</a>
-      </nav>`
+      </nav>${opts.update ? `
+      <div><a href="https://github.com/MihrabHQ/mihrab-cli/blob/main/docs/install.md#update">Mihrab ${esc(opts.update)} is out: how to update</a></div>` : ''}`
       }
     </footer>
   </main>

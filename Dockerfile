@@ -9,6 +9,7 @@ RUN npm run build && npm prune --omit=dev
 FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
+    MIHRAB_CONTAINER=1 \
     XDG_CONFIG_HOME=/home/node/.config \
     XDG_CACHE_HOME=/home/node/.cache
 

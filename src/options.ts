@@ -56,6 +56,7 @@ export const OPTIONS = {
   surahs: { type: 'string' },
   'auto-sync': { type: 'boolean', default: false },
   all: { type: 'boolean', default: false },
+  check: { type: 'boolean', default: false },
   limit: { type: 'string' },
   'no-color': { type: 'boolean', default: false },
   config: { type: 'string' },

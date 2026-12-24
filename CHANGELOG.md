@@ -5,9 +5,13 @@ All notable changes to `mihrab-cli` are recorded here.
 ## Unreleased
 
 ### Added
-- An install guide for every platform (`docs/install.md`).
+- `mihrab update` puts the newest version in the place of the old one, after its checksum and a trial run; `--check` only looks. Installed by npm, Homebrew, Scoop or as a container, it says how those are updated.
+- One line installs it on Linux and macOS, and one on Windows, and the same line updates (`install.sh`, `install.ps1`).
+- A server started with `--auto-sync` also looks for a newer version, and says so at the foot of its page and in `/health` (`latest`).
+- An install guide for every platform (`docs/install.md`), and how each is updated.
 
 ### Fixed
+- The Home Assistant add-on is built from the image of its own version, so that an update of it is one.
 - `mihrab` runs for a user without a home folder, such as a systemd service with `DynamicUser`; before, it stopped with `uv_os_homedir`.
 
 ## 0.1.0 (2026-12-23)

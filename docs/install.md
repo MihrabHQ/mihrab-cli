@@ -24,7 +24,7 @@ services:
     environment:
       MIHRAB_CITY: Stockholm
       # MIHRAB_COUNTRY: GB     # where several cities share the name, such as London
-      # MIHRAB_AUTO_SYNC: "1"  # look on GitHub once a week for newer timetables
+      # MIHRAB_AUTO_SYNC: "1"  # look on GitHub once a week for newer timetables and versions
     ports:
       - "3847:3847"
     volumes:
@@ -49,6 +49,8 @@ It has no sign-in and shows nothing about you but the city. Keep it on your home
 | Home Assistant | [Home Assistant](#home-assistant) |
 | Kubernetes | [Kubernetes](#kubernetes) |
 | Linux without Docker | [A Linux service](#a-linux-service) |
+
+Already running? [Update it](#update).
 
 ### HexOS
 
@@ -99,8 +101,6 @@ docker run -d --name mihrab --restart unless-stopped --read-only \
   -v mihrab_cache:/home/node/.cache/mihrab \
   ghcr.io/mihrabhq/mihrab-cli serve --host 0.0.0.0
 ```
-
-To update: `docker compose pull && docker compose up -d`.
 
 A Raspberry Pi needs a 64-bit system: `uname -m` says `aarch64`.
 
@@ -195,7 +195,7 @@ Other pods reach it at `http://mihrab.<namespace>:3847`.
 
 ### A Linux service
 
-Put [the program](#linux) in `/usr/local/bin/mihrab`, so that the service can reach it, and this in `/etc/systemd/system/mihrab.service`:
+Install [the program](#linux) as root, which puts it in `/usr/local/bin` where the service can reach it, and put this in `/etc/systemd/system/mihrab.service`:
 
 ```ini
 [Unit]
@@ -226,40 +226,33 @@ It runs as a user of its own that can write nowhere but in `/var/lib/mihrab`. If
 
 ## The program
 
-Each [release](https://github.com/MihrabHQ/mihrab-cli/releases/latest) has a program that needs nothing else, and `SHA256SUMS.txt` to check it against.
+A program that needs nothing else. One line installs it, and `mihrab update` updates it. To take it by hand instead, each [release](https://github.com/MihrabHQ/mihrab-cli/releases/latest) has them all, with `SHA256SUMS.txt`.
 
 ### Linux
 
 ```sh
-curl -fLo ~/.local/bin/mihrab --create-dirs https://github.com/MihrabHQ/mihrab-cli/releases/latest/download/mihrab-linux-x64
-chmod +x ~/.local/bin/mihrab
-mihrab --city Stockholm
+curl -fsSL https://raw.githubusercontent.com/MihrabHQ/mihrab-cli/main/install.sh | sh
 ```
 
-On ARM, such as a Raspberry Pi, take `mihrab-linux-arm64`. On Alpine, `mihrab-linux-x64-musl` or `mihrab-linux-arm64-musl`. If the last line says *command not found*, `~/.local/bin` is not in your `PATH` yet: sign out and in again, or run `~/.local/bin/mihrab`.
+The same line on every Linux, 64-bit Intel, AMD or ARM: it takes the right program, holds it to its checksum, and puts it in `~/.local/bin`, or in `/usr/local/bin` when run as root. On Alpine, `apk add libstdc++` first. If your terminal does not look in that folder yet, it says which line to add.
 
 ### macOS
 
-```sh
-curl -fLo ~/.local/bin/mihrab --create-dirs https://github.com/MihrabHQ/mihrab-cli/releases/latest/download/mihrab-darwin-arm64
-chmod +x ~/.local/bin/mihrab
-~/.local/bin/mihrab --city Stockholm
-```
-
-On a Mac with an Intel processor, take `mihrab-darwin-x64`. Download it in the terminal as above: macOS blocks a program that a browser downloaded, unless its maker is registered with Apple. To run it as only `mihrab`, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc`.
+The same line as on [Linux](#linux), on Apple silicon and Intel.
 
 ### Windows
 
 In PowerShell:
 
 ```powershell
-$dir = "$env:LOCALAPPDATA\Programs\mihrab"
-New-Item -ItemType Directory -Force $dir | Out-Null
-Invoke-WebRequest https://github.com/MihrabHQ/mihrab-cli/releases/latest/download/mihrab-windows-x64.exe -OutFile "$dir\mihrab.exe"
-& "$dir\mihrab.exe" --city Stockholm
+irm https://raw.githubusercontent.com/MihrabHQ/mihrab-cli/main/install.ps1 | iex
 ```
 
-To run it as only `mihrab`, add that folder to your `Path`, under **Edit environment variables for your account**.
+It goes to `%LOCALAPPDATA%\Programs\mihrab`, and is put on your `Path`.
+
+### Remove it
+
+On Linux and macOS, the same line ending in `| sh -s -- uninstall`. On Windows, delete that folder.
 
 ### Set your city once
 
@@ -281,6 +274,28 @@ The [Mihrab app for Nextcloud](https://github.com/MihrabHQ/mihrab-nextcloud) nee
 
 [Connecting the two, step by step](https://github.com/MihrabHQ/mihrab-nextcloud/blob/main/docs/connect.md): which address, which way suits which Nextcloud, and what to do when it does not connect.
 
+## Update
+
+| What you have | How it is updated |
+|---|---|
+| The program, on Linux, macOS or Windows | `mihrab update` |
+| Installed before 0.2.0 | [the install line](#the-program), once: `mihrab update` came with 0.2.0 |
+| A Linux service | as root: `mihrab update && systemctl restart mihrab` |
+| Docker Compose | in its folder: `docker compose pull && docker compose up -d` |
+| Docker without Compose | `docker pull ghcr.io/mihrabhq/mihrab-cli`, `docker rm -f mihrab`, then the [`docker run`](#docker) line again |
+| HexOS, TrueNAS | **Update**, on the app, when it is offered |
+| Unraid | **Docker → Check for Updates**, then **apply update** |
+| Synology | **Container Manager → Image**: **Update available** beside the image, **Update**. Then **Project → mihrab**: stop it, and **Build** |
+| CasaOS, ZimaOS | the menu on the app: **Check then update** |
+| Portainer | the stack: **Editor → Update the stack**, with **Re-pull image and redeploy** on |
+| Home Assistant | **Update**, under **Settings**, when it is offered |
+| Kubernetes | `kubectl rollout restart deployment mihrab` |
+| The Nextcloud app, and the program it keeps | **Administration settings → Mihrab → Update** ([more](https://github.com/MihrabHQ/mihrab-nextcloud#update-it)) |
+
+Your city and settings stay as they are.
+
+**To hear of a new version**, start the server with `MIHRAB_AUTO_SYNC=1`: once a week it looks on GitHub for newer timetables and for a newer version, and then says so at the foot of its page. `mihrab update --check` looks without changing anything. Otherwise Mihrab never asks.
+
 ## When it does not work
 
 - **Does it answer?** `http://<the server's address>:3847/health` shows its version, place and where the times come from.
@@ -289,4 +304,4 @@ The [Mihrab app for Nextcloud](https://github.com/MihrabHQ/mihrab-nextcloud) nee
 - **The wrong city, or a page that asks for one.** Several cities share the name: add `MIHRAB_COUNTRY`, such as `GB`. Or give the place itself, with `MIHRAB_LAT` and `MIHRAB_LON`.
 - **`exec format error`**: the machine is 32-bit, and there is no Mihrab for it.
 
-The menus of Unraid, Synology, CasaOS, Portainer and Home Assistant are written from their own guides, and change now and then. If a step here is wrong, [say so](https://github.com/MihrabHQ/mihrab-cli/issues).
+The menus of TrueNAS, Unraid, Synology, CasaOS, Portainer and Home Assistant are written from their own guides, and change now and then. If a step here is wrong, [say so](https://github.com/MihrabHQ/mihrab-cli/issues).

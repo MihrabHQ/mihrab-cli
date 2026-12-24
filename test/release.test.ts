@@ -11,6 +11,7 @@ describe('what a release is made of', () => {
   it('has one version, in every place it is written', () => {
     assert.equal(VERSION, JSON.parse(read('package.json')).version);
     assert.equal(VERSION, /^version: "?([\d.]+)"?$/m.exec(read('homeassistant-addon/config.yaml'))?.[1]);
+    assert.equal(VERSION, /^FROM ghcr\.io\/mihrabhq\/mihrab-cli:([\d.]+)$/m.exec(read('homeassistant-addon/Dockerfile'))?.[1]);
     const hexos = JSON.parse(read('hexos/mihrab.json'));
     assert.equal(VERSION, hexos.metadata.version);
     assert.equal(VERSION, hexos.app_values.image.tag.split('@')[0]);

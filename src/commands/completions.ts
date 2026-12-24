@@ -20,6 +20,7 @@ const COMMANDS = [
   'caldav-sync',
   'quran',
   'sync',
+  'update',
   'completions',
 ];
 

@@ -47,6 +47,42 @@ jobs:
       - run: npm ci
       - run: bun build ./src/entry.ts --compile --outfile=mihrab-bin
       - run: node scripts/check-binary.mjs ./mihrab-bin
+      - run: node scripts/check-update.mjs
+
+  # The one line of the guide, against the newest release: put there, and again over itself.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os != 'Windows'
+        run: |
+          export MIHRAB_DIR="$RUNNER_TEMP/bin"
+          sh install.sh && sh install.sh
+          "$MIHRAB_DIR/mihrab" --city Stockholm --plain
+          sh install.sh uninstall
+          test ! -e "$MIHRAB_DIR/mihrab"
+      - if: runner.os == 'Linux'
+        run: |
+          shellcheck install.sh
+          docker run --rm -v "$PWD:/w:ro" alpine sh -c 'apk add -q libstdc++ && sh /w/install.sh && mihrab --city Stockholm --plain'
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:MIHRAB_DIR = "$env:RUNNER_TEMP\bin"
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          mihrab --city Stockholm --plain
+          if ($LASTEXITCODE -ne 0 -or (Test-Path "$env:MIHRAB_DIR\*.old")) { exit 1 }
+      - if: runner.os == 'Windows'
+        shell: powershell # 5.1, which Windows itself has
+        run: |
+          $env:MIHRAB_DIR = "$env:RUNNER_TEMP\bin5"
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          mihrab --version
 
   docker:
     runs-on: ubuntu-latest

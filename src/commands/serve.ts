@@ -38,6 +38,7 @@ import { handleSubsonicRequest, type SubsonicOptions } from './subsonic.js';
 import { quranCatalog } from '../quran/catalog.js';
 import { runPlaces } from './places.js';
 import { runSync } from './sync.js';
+import { isNewer, latestVersion } from './update.js';
 import { alreadyReached, findReachedPrayer, reachedMessage } from './watch.js';
 import { failureReason, sendPrayerWebhook, webhookFormatFor, type DeliveryFailure } from './webhook.js';
 
@@ -67,6 +68,8 @@ export interface ServeOptions {
   busy?: boolean;
   subsonic?: SubsonicOptions;
   version: string;
+  /** The newest version there is, once it has been looked for (`autoSync`). */
+  latest?: () => string | null;
   now?: () => Date;
 }
 
@@ -142,6 +145,10 @@ function send(
 export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): http.Server {
   const title = opts.title || 'Mihrab';
   const getNow = opts.now ?? (() => new Date());
+  const newer = () => {
+    const latest = opts.latest?.();
+    return latest && isNewer(latest, opts.version) ? latest : null;
+  };
 
   return http.createServer(async (req, res) => {
     const corsHeaders: Record<string, string> = opts.cors
@@ -221,7 +228,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
         // A server without a place of its own is well, and says so; what it is asked for with a place, it answers.
         if (pathname === '/health' && !asked) {
           const none = { place: null, authority: null, fallbackMethod: null, status: null };
-          send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, version: opts.version, ...none, note: message }), corsHeaders);
+          send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, version: opts.version, latest: opts.latest?.() ?? null, ...none, note: message }), corsHeaders);
           return;
         }
         if (pathname === '/') {
@@ -250,6 +257,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           JSON.stringify({
             ok: true,
             version: opts.version,
+            latest: opts.latest?.() ?? null,
             place: day.placeName,
             authority: day.authority,
             fallbackMethod: day.fallbackMethod,
@@ -275,6 +283,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
           qibla,
           clock,
           compact: params.get('compact') === '1' || params.get('compact') === 'true',
+          update: newer(),
         });
         send(res, 200, 'text/html; charset=utf-8', html, corsHeaders);
         return;
@@ -589,7 +598,8 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
       `--subsonic on ${opts.host} is open to everyone who can reach it. Set --subsonic-pass (or MIHRAB_SUBSONIC_PASS), or serve on 127.0.0.1.`,
     );
   }
-  const server = createMihrabServer(baseCfg, opts);
+  let newest: string | null = null;
+  const server = createMihrabServer(baseCfg, { latest: () => newest, ...opts });
   const timers: NodeJS.Timeout[] = [];
 
   await new Promise<void>((resolve, reject) => {
@@ -608,7 +618,7 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
           (opts.caldavUrl && opts.caldavUser && opts.caldavPass ? `  CalDAV:     enabled (weekly sync to Nextcloud Calendar)\n` : '') +
           (opts.mqttUrl ? `  MQTT:       enabled (Home Assistant auto-discovery)\n` : '') +
           (opts.subsonic?.enabled ? `  Subsonic:   ${shownBase}/rest/ping (Quran tilawah)\n` : '') +
-          (opts.autoSync ? `  Auto-sync:  enabled (weekly check against mihrab-methods)\n` : ''),
+          (opts.autoSync ? `  Auto-sync:  enabled (weekly look at GitHub for corrections and new versions)\n` : ''),
       );
       resolve();
     });
@@ -706,6 +716,14 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
   // Optional opt-in periodic correction list sync (strictly off by default).
   if (opts.autoSync) {
     const runBgSync = () => {
+      void latestVersion().then(
+        version => {
+          newest = version;
+        },
+        () => {
+          /* asked again in a week */
+        },
+      );
       void runSync(baseCfg, {
         // Without a place of its own it is asked for any: every list, then.
         all: loc === null,

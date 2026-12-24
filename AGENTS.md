@@ -9,7 +9,9 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
    Fallback calculations (`adhan`) are always labelled `fallback`.
 2. **Offline by default, zero telemetry.** No IP geolocation on startup, no
    analytics, no background requests. The network is touched only by what the
-   reader turns on: `sync` and `--auto-sync` (`mihrab-methods`'s public feeds),
+   reader turns on: `sync` (`mihrab-methods`'s public feeds), `update` (this
+   repository's releases), `--auto-sync` (both, weekly; it only tells of a new
+   version),
    `quran download` and `--subsonic` (the recitations), and the addresses given
    to `--webhook`, `--mqtt`, `--talk-url` and `--caldav-url`.
 3. **Truthful wording.** Say "matches the published timetable of …", never
@@ -29,7 +31,10 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
 - Every option is in `src/options.ts`: the parser and the shell completions
   both read it. The help text and the README say what it does.
 - The version is in `package.json`, `src/version.ts`,
-  `homeassistant-addon/config.yaml` and `hexos/mihrab.json`; `test/release.test.ts` holds them equal.
+  `homeassistant-addon/config.yaml` and its `Dockerfile`, and `hexos/mihrab.json`; `test/release.test.ts` holds them equal.
+- The names of the released programs, and `SHA256SUMS.txt` beside them, are what
+  `mihrab update`, `install.sh`, `install.ps1` and the Nextcloud app ask for.
+  Installed ones cannot be told of a change: never rename one.
 - A release, only when asked: `node scripts/release.mjs <version>`
   (`--dry-run` first). It writes the version everywhere, and the workflow
   publishes. One that stopped halfway is run again from Actions, Release, with

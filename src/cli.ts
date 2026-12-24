@@ -18,6 +18,7 @@ import { parsePrayersArg, runRange } from './commands/range.js';
 import { runServe } from './commands/serve.js';
 import { runSync } from './commands/sync.js';
 import { runToday } from './commands/today.js';
+import { runUpdate } from './commands/update.js';
 import { runWatch } from './commands/watch.js';
 import {
   coordinate,
@@ -55,6 +56,7 @@ Usage:
   mihrab places [query] [--authority <id>]
   mihrab authorities [--json]
   mihrab sync [--authority <id> | --all]          (newer corrections and Hijri months)
+  mihrab update [--check]                         (the newest version of mihrab itself)
   mihrab completions <bash | zsh | fish>
 
 Location & calculation options:
@@ -108,7 +110,7 @@ Output & scripting options:
   --subsonic-pass <p>  Subsonic password (or MIHRAB_SUBSONIC_PASS)
   --quran-dir <path>   Local cache directory for Quran MP3s (or MIHRAB_QURAN_DIR)
   --surahs <list>      Surah numbers/ranges for quran download (e.g. 1,18,36 or 1-10)
-  --auto-sync          Opt-in weekly correction sync on serve (or MIHRAB_AUTO_SYNC=1)
+  --auto-sync          Weekly look for newer corrections, and versions, on serve (or MIHRAB_AUTO_SYNC=1)
   --config <path>      Custom config file path
   -h, --help           Show this help
   -v, --version        Show version`;
@@ -211,6 +213,17 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     throw new Error(`Unknown quran subcommand "${sub}". Expected: reciters, catalog, status, download, remove.`);
+  }
+  if (cmd === 'update') {
+    const live = !v.json && process.stderr.isTTY;
+    const out = await runUpdate({
+      check: v.check,
+      json: Boolean(v.json),
+      style,
+      onProgress: live ? percent => process.stderr.write(`\rDownloading … ${percent} %`) : undefined,
+    }).finally(() => live && process.stderr.write('\r\x1b[K'));
+    process.stdout.write(`${out}\n`);
+    return 0;
   }
   if (cmd === 'authorities') {
     const out = await runAuthorities({ json: Boolean(v.json), style });

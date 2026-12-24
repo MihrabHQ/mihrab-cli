@@ -53,6 +53,7 @@ for (const file of ['package.json', 'package-lock.json']) {
 }
 edit('src/version.ts', t => t.replace(before, version));
 edit('homeassistant-addon/config.yaml', t => t.replace(/^version: .*$/m, `version: "${version}"`));
+edit('homeassistant-addon/Dockerfile', t => t.replace(/^(FROM .*):[\d.]+$/m, `$1:${version}`));
 edit('hexos/mihrab.json', t => {
   const json = JSON.parse(t);
   json.metadata.version = version;

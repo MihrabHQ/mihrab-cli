@@ -10,14 +10,19 @@ For coordinates outside those authorities, `mihrab` offers an explicit `adhan` c
 
 **[The install guide](docs/install.md)** has the steps for HexOS, TrueNAS, Docker, Unraid, Synology, CasaOS, Portainer, Home Assistant, Kubernetes, Nextcloud, Linux, macOS and Windows. In short:
 
-Each [release](https://github.com/MihrabHQ/mihrab-cli/releases/latest) has a standalone program for Linux (glibc and musl), macOS and Windows that needs nothing else. On Linux, for example:
+On Linux and macOS:
 
 ```sh
-curl -fLo ~/.local/bin/mihrab --create-dirs https://github.com/MihrabHQ/mihrab-cli/releases/latest/download/mihrab-linux-x64
-chmod +x ~/.local/bin/mihrab
+curl -fsSL https://raw.githubusercontent.com/MihrabHQ/mihrab-cli/main/install.sh | sh
 ```
 
-`SHA256SUMS.txt` beside them has their checksums.
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/MihrabHQ/mihrab-cli/main/install.ps1 | iex
+```
+
+It is a program that needs nothing else, held to its checksum. **To update it: `mihrab update`** (from 0.2.0 on; before that, the same line again). How servers and containers are updated is [in the guide](docs/install.md#update). By hand, everything is in each [release](https://github.com/MihrabHQ/mihrab-cli/releases/latest), with `SHA256SUMS.txt`.
 
 > **It is not on npm yet.** A package of this name there is not from us until this line is gone. With Node.js 18 or later it can be built from here:
 >
@@ -171,7 +176,7 @@ Every endpoint defaults to your configured location and accepts query overrides 
 - **Home Assistant:** Zero-YAML MQTT Auto-Discovery (`--mqtt`), Home Assistant OS Add-on (`repository.yaml` + `homeassistant-addon/` with sidebar Ingress & Supervisor Mosquitto auto-discovery), `/api/ha` timestamp sensors, and a ready-to-import Adhan blueprint ([docs/ha-adhan-blueprint.yaml](docs/ha-adhan-blueprint.yaml)).
 - **Nextcloud:** [Mihrab for Nextcloud](https://github.com/MihrabHQ/mihrab-nextcloud), an app with the times on the dashboard and the Quran in music players, takes its times from this server or program. Without the app: direct CalDAV calendar sync (`mihrab caldav-sync`), native HMAC-SHA256 Nextcloud Talk Bot alerts (`--talk-url` / `--talk-secret`), compact dashboard embed (`/?compact=1`), and RSS feed.
 - **Quran Tilawah (Subsonic):** Opt-in `--subsonic` server with on-demand local caching, byte-range seeking, and CLI cache management (`mihrab quran reciters|status|download|remove`).
-- **Push alerts & auto-sync:** Optional `--webhook <url>` (ntfy, Home Assistant, a script) with `--before <min>` and `--prayers <list>`, as JSON or, for ntfy, as a message; plus strictly opt-in `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) for weekly background updates of the correction list and the Hijri months.
+- **Push alerts & auto-sync:** Optional `--webhook <url>` (ntfy, Home Assistant, a script) with `--before <min>` and `--prayers <list>`, as JSON or, for ntfy, as a message; plus strictly opt-in `--auto-sync` (`MIHRAB_AUTO_SYNC=1`) for weekly background updates of the correction list and the Hijri months, and to be told of a newer version.
 
 See [docs/homelab.md](docs/homelab.md) for copy-paste configs for Docker Compose, Home Assistant, Nextcloud, Homepage, Glance, ntfy, Subsonic players, Caddy, and Prometheus.
 

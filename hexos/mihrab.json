@@ -5,7 +5,7 @@
     "name": "Mihrab",
     "description": "Prayer times that match the published timetables of 28 authorities, on a page of their own and for your other apps. With Nextcloud, everyone gets their own city, and the Quran in their music player.",
     "icon": "mihrab/icon.svg",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "categories": [
       "productivity"
     ],
@@ -29,8 +29,8 @@
     ]
   },
   "script": {
-    "version": "1.0.1",
-    "changeLog": "Runs ghcr.io/mihrabhq/mihrab-cli 0.2.0."
+    "version": "1.0.2",
+    "changeLog": "Runs ghcr.io/mihrabhq/mihrab-cli 0.2.1."
   },
   "requirements": {
     "locations": [
@@ -91,7 +91,7 @@
   "app_values": {
     "image": {
       "repository": "ghcr.io/mihrabhq/mihrab-cli",
-      "tag": "0.2.0",
+      "tag": "0.2.1",
       "pull_policy": "missing"
     },
     "command": [

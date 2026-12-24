@@ -4,6 +4,8 @@ All notable changes to `mihrab-cli` are recorded here.
 
 ## Unreleased
 
+## 0.2.1 (2026-12-24)
+
 ### Fixed
 - `mihrab serve --subsonic` no longer stops altogether when a recitation fails after its first part was sent (`ERR_HTTP_HEADERS_SENT`). The player is told by a cut connection, and the server goes on.
 - A recitation is kept only when it is whole. One that was cut short, by an earlier version too, is fetched again; one whose source goes silent for 30 seconds is given up, instead of being waited for without end. `mihrab quran download` says why one failed.

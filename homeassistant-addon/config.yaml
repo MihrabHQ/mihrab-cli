@@ -1,5 +1,5 @@
 name: Mihrab Prayer Times
-version: "0.2.0"
+version: "0.2.1"
 slug: mihrab
 description: Offline-first Islamic prayer times server, MQTT Auto-Discovery bridge, calendar (.ics), and RSS feed powered by mihrab-methods.
 url: https://github.com/MihrabHQ/mihrab-cli

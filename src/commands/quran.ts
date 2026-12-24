@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { getCacheDir } from '../config.js';
 import type { Style } from '../format/ansi.js';
+import { answerTo, chunksOf, sizeOf } from '../net.js';
 import { RECITERS, reciterById, surahUrl } from '../quran/catalog.js';
+import { failureReason } from './webhook.js';
 
 export function resolveQuranDir(override?: string, env: NodeJS.ProcessEnv = process.env): string {
   if (override) return path.resolve(override);
@@ -135,6 +138,7 @@ export async function runQuranDownload(opts: {
   json: boolean;
   style: Style;
   fetchFn?: typeof fetch;
+  patienceMs?: number;
   onProgress?: (msg: string) => void;
   env?: NodeJS.ProcessEnv;
 }): Promise<string> {
@@ -150,46 +154,48 @@ export async function runQuranDownload(opts: {
   const quranDir = resolveQuranDir(opts.quranDir, opts.env);
   const reciterDir = path.join(quranDir, reciter.id);
   fs.mkdirSync(reciterDir, { recursive: true });
-  const fetchFn = opts.fetchFn ?? fetch;
-
   let downloaded = 0;
   let skipped = 0;
   let failed = 0;
   let bytesAdded = 0;
+  let why = '';
 
   for (let i = 0; i < surahs.length; i++) {
     const num = surahs[i]!;
     const fileName = `${String(num).padStart(3, '0')}.mp3`;
     const filePath = path.join(reciterDir, fileName);
 
-    try {
-      const st = fs.statSync(filePath);
-      if (st.isFile() && st.size > 0) {
-        skipped++;
-        continue;
-      }
-    } catch {
-      // Not cached yet.
+    const have = fs.statSync(filePath, { throwIfNoEntry: false })?.size ?? 0;
+    if (have === reciter.bytes[num - 1]) {
+      skipped++;
+      continue;
     }
 
     if (opts.onProgress) {
       opts.onProgress(`[${i + 1}/${surahs.length}] ${reciter.id}/${fileName}`);
     }
 
+    const tmp = `${filePath}.tmp.${process.pid}`;
     try {
-      const res = await fetchFn(surahUrl(reciter, num));
-      if (!res.ok) {
-        failed++;
+      const res = await answerTo(surahUrl(reciter, num), {}, opts.fetchFn, opts.patienceMs);
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      // The source's own word first: it may have put another file there since the sizes here were read.
+      const whole = sizeOf(res) ?? reciter.bytes[num - 1]!;
+      if (have === whole) {
+        void res.body.cancel().catch(() => {});
+        skipped++;
         continue;
       }
-      const buf = Buffer.from(await res.arrayBuffer());
-      const tmp = `${filePath}.tmp.${process.pid}`;
-      fs.writeFileSync(tmp, buf);
+      await pipeline(chunksOf(res.body, opts.patienceMs), fs.createWriteStream(tmp));
+      const got = fs.statSync(tmp).size;
+      if (got !== whole) throw new Error(`${got} of ${whole} bytes came`);
       fs.renameSync(tmp, filePath);
       downloaded++;
-      bytesAdded += buf.length;
-    } catch {
+      bytesAdded += got;
+    } catch (err) {
       failed++;
+      why = `${fileName}: ${failureReason(err)}`;
+      fs.rmSync(tmp, { force: true });
     }
   }
 
@@ -202,13 +208,14 @@ export async function runQuranDownload(opts: {
     skipped,
     failed,
     bytesAdded,
+    ...(why ? { error: why } : {}),
   };
 
   if (opts.json) {
     return JSON.stringify(summary, null, 2);
   }
 
-  return `${opts.style.green('Done')}: ${reciter.name} — downloaded ${downloaded} (${formatBytes(bytesAdded)}), skipped ${skipped} already cached${failed > 0 ? opts.style.yellow(`, ${failed} failed`) : ''}`;
+  return `${opts.style.green('Done')}: ${reciter.name} — downloaded ${downloaded} (${formatBytes(bytesAdded)}), skipped ${skipped} already cached${failed > 0 ? opts.style.yellow(`, ${failed} failed (${why})`) : ''}`;
 }
 
 export function runQuranRemove(opts: {

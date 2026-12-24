@@ -4,6 +4,16 @@ All notable changes to `mihrab-cli` are recorded here.
 
 ## Unreleased
 
+### Fixed
+- `mihrab serve --subsonic` no longer stops altogether when a recitation fails after its first part was sent (`ERR_HTTP_HEADERS_SENT`). The player is told by a cut connection, and the server goes on.
+- A recitation is kept only when it is whole. One that was cut short, by an earlier version too, is fetched again; one whose source goes silent for 30 seconds is given up, instead of being waited for without end. `mihrab quran download` says why one failed.
+- `mihrab quran download` writes each surah to the disk as it comes, instead of holding all of it (over 100 MB for al-Baqarah) in memory.
+- `mihrab update` and `mihrab sync` give up on a server that does not answer.
+
+### Changed
+- Faster in a status bar: `mihrab next` no longer reads the server and the recitations at every start (about a third less time).
+- `mihrab serve` looks up its own place once, and not at every request.
+
 ## 0.2.0 (2026-12-24)
 
 ### Added

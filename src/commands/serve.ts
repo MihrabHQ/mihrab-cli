@@ -70,6 +70,8 @@ export interface ServeOptions {
   version: string;
   /** The newest version there is, once it has been looked for (`autoSync`). */
   latest?: () => string | null;
+  /** Where `baseCfg` is, when it has been looked up already. */
+  location?: ResolvedLocation;
   now?: () => Date;
 }
 
@@ -150,6 +152,10 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
     return latest && isNewer(latest, opts.version) ? latest : null;
   };
 
+  // The server's own place stays where it is: looked for once, and not among every authority's places at each request.
+  let own = opts.location;
+  const ownLocation = async () => (own ??= await resolveLocation(baseCfg));
+
   return http.createServer(async (req, res) => {
     const corsHeaders: Record<string, string> = opts.cors
       ? { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS' }
@@ -222,7 +228,7 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
       const asked = ['placeId', 'place', 'city', 'country', 'lat', 'lon', 'authority'].some(k => params.get(k));
       let loc: ResolvedLocation;
       try {
-        loc = await resolveLocation(cfg);
+        loc = asked || params.get('tz') || params.get('method') ? await resolveLocation(cfg) : await ownLocation();
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         // A server without a place of its own is well, and says so; what it is asked for with a place, it answers.
@@ -557,6 +563,11 @@ export function createMihrabServer(baseCfg: MihrabConfig, opts: ServeOptions): h
 
       send(res, 404, 'application/json; charset=utf-8', JSON.stringify({ error: 'Not found' }), corsHeaders);
     } catch (err) {
+      // An answer that was begun cannot be begun again: that error had nobody to catch it, and stopped the server.
+      if (res.headersSent || res.destroyed) {
+        res.destroy();
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       send(res, 400, 'application/json; charset=utf-8', JSON.stringify({ error: message }), corsHeaders);
     }
@@ -599,7 +610,7 @@ export async function runServe(baseCfg: MihrabConfig, opts: ServeOptions): Promi
     );
   }
   let newest: string | null = null;
-  const server = createMihrabServer(baseCfg, { latest: () => newest, ...opts });
+  const server = createMihrabServer(baseCfg, { latest: () => newest, location: loc ?? undefined, ...opts });
   const timers: NodeJS.Timeout[] = [];
 
   await new Promise<void>((resolve, reject) => {

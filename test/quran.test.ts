@@ -11,7 +11,7 @@ import {
   runQuranStatus,
 } from '../src/commands/quran.js';
 import { createStyle } from '../src/format/ansi.js';
-import { quranCatalog, RECITERS } from '../src/quran/catalog.js';
+import { quranCatalog, reciterById, RECITERS } from '../src/quran/catalog.js';
 
 describe('mihrab quran download manager', () => {
   it('parses surah lists and ranges accurately', () => {
@@ -25,21 +25,23 @@ describe('mihrab quran download manager', () => {
   it('downloads, skips already-cached surahs, reports status, and removes cleanly', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mihrab-quran-mgr-'));
     const style = createStyle(false);
-    const fakeMp3 = Buffer.from('ID3-FAKE-AUDIO');
+    const sizes = reciterById('balilah')!.bytes.slice(111);
+    const total = sizes.reduce((a, b) => a + b, 0);
+    const file = (url: unknown) => new Response(Buffer.alloc(sizes[Number(/(\d+)\.mp3$/.exec(String(url))![1]) - 112]!));
     let fetches = 0;
 
     try {
-      // Download surahs 1..3
+      // Download the last three surahs
       const dl1 = JSON.parse(
         await runQuranDownload({
           reciterId: 'balilah',
-          surahsArg: '1-3',
+          surahsArg: '112-114',
           quranDir: tmpDir,
           json: true,
           style,
-          fetchFn: async () => {
+          fetchFn: async url => {
             fetches++;
-            return new Response(fakeMp3, { status: 200 });
+            return file(url);
           },
         }),
       );
@@ -51,13 +53,13 @@ describe('mihrab quran download manager', () => {
       const dl2 = JSON.parse(
         await runQuranDownload({
           reciterId: 'balilah',
-          surahsArg: '1-3',
+          surahsArg: '112-114',
           quranDir: tmpDir,
           json: true,
           style,
-          fetchFn: async () => {
+          fetchFn: async url => {
             fetches++;
-            return new Response(fakeMp3, { status: 200 });
+            return file(url);
           },
         }),
       );
@@ -68,7 +70,7 @@ describe('mihrab quran download manager', () => {
       // Status and reciters reflect 3 cached surahs
       const status = JSON.parse(runQuranStatus({ quranDir: tmpDir, json: true, style }));
       assert.equal(status.totalFiles, 3);
-      assert.equal(status.totalBytes, fakeMp3.length * 3);
+      assert.equal(status.totalBytes, total);
 
       const reciters = JSON.parse(runQuranReciters({ quranDir: tmpDir, json: true, style })) as Array<{ id: string; cachedSurahs: number }>;
       const balilah = reciters.find(r => r.id === 'balilah')!;
@@ -77,7 +79,7 @@ describe('mihrab quran download manager', () => {
       // Remove clears files and frees space
       const rm = JSON.parse(runQuranRemove({ reciterId: 'balilah', all: false, quranDir: tmpDir, json: true, style }));
       assert.equal(rm.removedFiles, 3);
-      assert.equal(rm.freedBytes, fakeMp3.length * 3);
+      assert.equal(rm.freedBytes, total);
 
       const statusAfter = JSON.parse(runQuranStatus({ quranDir: tmpDir, json: true, style }));
       assert.equal(statusAfter.totalFiles, 0);

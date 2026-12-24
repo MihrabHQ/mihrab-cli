@@ -12,6 +12,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Style } from '../format/ansi.js';
+import { answerTo, chunksOf } from '../net.js';
 import { VERSION } from '../version.js';
 import { failureReason } from './webhook.js';
 
@@ -97,12 +98,13 @@ export interface UpdateOptions {
   /** What is running, for the tests. */
   from?: { version: string; by: InstalledBy; file: string; asset: string };
   versionOf?: (file: string) => string;
+  patienceMs?: number;
 }
 
 async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
   let res: Response;
   try {
-    res = await fetchFn(url);
+    res = await answerTo(url, {}, fetchFn);
   } catch (err) {
     throw new Error(`${url} could not be downloaded: ${failureReason(err)}`);
   }
@@ -111,7 +113,7 @@ async function get(url: string, fetchFn: typeof fetch): Promise<Response> {
 }
 
 /** Writes the program beside the old one, and gives its SHA-256. */
-async function save(res: Response, file: string, onProgress?: (percent: number) => void): Promise<string> {
+async function save(res: Response, file: string, onProgress?: (percent: number) => void, patienceMs?: number): Promise<string> {
   const all = Number(res.headers.get('content-length')) || 0;
   const hash = createHash('sha256');
   const out = fs.createWriteStream(file, { flags: 'wx', mode: 0o755 });
@@ -120,7 +122,7 @@ async function save(res: Response, file: string, onProgress?: (percent: number) 
   });
   failed.catch(() => {});
   let have = 0;
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+  for await (const chunk of chunksOf(res.body!, patienceMs)) {
     hash.update(chunk);
     if (!out.write(chunk)) await Promise.race([once(out, 'drain'), failed]);
     have += chunk.length;
@@ -176,7 +178,7 @@ export async function runUpdate(opts: UpdateOptions): Promise<string> {
     const sums = await (await get(`${base}/SHA256SUMS.txt`, fetchFn)).text();
     const sum = sums.split('\n').map(line => /^([0-9a-f]{64}) [ *](.+?)\s*$/.exec(line)).find(m => m?.[2] === asset)?.[1];
     if (!sum) throw new Error(`Release ${latest} has no ${asset}.`);
-    if ((await save(await get(`${base}/${asset}`, fetchFn), fresh, opts.onProgress)) !== sum) {
+    if ((await save(await get(`${base}/${asset}`, fetchFn), fresh, opts.onProgress, opts.patienceMs)) !== sum) {
       throw new Error('The download is not whole: its checksum is not the one in the release. Nothing was changed.');
     }
     const runs = (opts.versionOf ?? (f => execFileSync(f, ['--version'], { encoding: 'utf8', timeout: 30_000 }).trim()))(fresh);

@@ -23,7 +23,8 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
 - Commits are authored by the maintainer alone: no `Co-Authored-By`, session
   links, or "Generated with …" trailers.
 - `unset NODE_ENV` before `npm ci` / `npm run`.
-- Keep runtime startup fast: load only the needed `mihrab-methods/<authority>`
+- Keep runtime startup fast: `src/cli.ts` imports a command's module where the
+  command is run, never at its top (`test/startup.test.ts`), and load only the needed `mihrab-methods/<authority>`
   subpath for configured daily commands (`mihrab`, `mihrab next`, `mihrab watch`).
 - **Never choose between places for the reader.** An ambiguous name is an error
   that lists the places with their countries; every output says the country.
@@ -38,7 +39,8 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
 - A release, only when asked: `node scripts/release.mjs <version>`
   (`--dry-run` first). It writes the version everywhere, and the workflow
   publishes. One that stopped halfway is run again from Actions, Release, with
-  its tag.
+  its tag. Afterwards, on a Mac with Apple silicon, `mihrab update` and
+  `mihrab --version`: no job runs that program.
 - `hexos/mihrab.json` is the install script of the HexOS catalogue
   (eshtek/hexos-app-catalog, which has its rules and `bun _lib/validate.ts`).
 - `src/data/hijri.ts` is generated: `npm run build`, then
@@ -49,6 +51,8 @@ Short guide for anyone working in `MihrabHQ/mihrab-cli`.
 - An authority new to `mihrab-methods` is added to `LOADERS` in
   `src/engine/loader.ts` by name (the standalone programs carry only what is
   imported by name) and to the count in the README.
+- A request has an end: `answerTo` and `chunksOf` (`src/net.ts`) for a file,
+  `AbortSignal.timeout` for a short answer. A file is kept only when it is whole.
 - Test a delivery (webhook, MQTT, CalDAV, Talk) against something that listens,
   not only a stand-in for `fetch`: the stand-in took a header no server was
   ever sent.

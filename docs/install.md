@@ -85,6 +85,12 @@ For TrueNAS 24.10 and later.
 
 To change the city later, select the app and press **Edit**. To remove it, press **Delete**.
 
+TrueNAS keeps no picture for an app put in this way, and shows a general one, as HexOS does. For Mihrab's own, paste this in **System → Shell** and load the page again. It writes one line in TrueNAS's notes on the app, and leaves the notes as they were in a `.bak` file beside them; pressing **Edit** on the app may take the picture away again.
+
+```sh
+sudo sh -c 'cd /mnt/.ix-apps && I=https://mihrab.elghamri.se/assets/img/icon.png && sed -i.bak "/^\"metadata\":/a\  \"icon\": \"$I\"" app_configs/mihrab/metadata.yaml && sed -i.bak "/^\"mihrab\":/,/^  \"metadata\":/s|^  \"metadata\":|&\n    \"icon\": \"$I\"|" metadata.yaml'
+```
+
 ### Docker
 
 With Compose, save the Compose file as `compose.yaml` in a folder of its own, and there:

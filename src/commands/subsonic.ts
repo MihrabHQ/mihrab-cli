@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { getCacheDir } from '../config.js';
+import { answerTo, chunksOf, sizeOf } from '../net.js';
 import { coverPng } from '../quran/cover.js';
+import { failureReason } from './webhook.js';
 import { RECITERS, SURAH_NAMES, reciterById, surahUrl, type ReciterEntry } from '../quran/catalog.js';
 
 export interface SubsonicOptions {
@@ -13,6 +15,8 @@ export interface SubsonicOptions {
   quranDir?: string;
   version?: string;
   fetchFn?: typeof fetch;
+  /** How long the source may be silent, for the tests. */
+  patienceMs?: number;
 }
 
 const SUBSONIC_VERSION = '1.16.1';
@@ -211,6 +215,9 @@ function streamFileWithRange(
   const stat = fs.statSync(filePath);
   const total = stat.size;
   const range = req.headers.range;
+  // A file that cannot be read after all (removed, a disk gone): the player is told by a cut connection, and the server stays.
+  const send = (part?: { start: number; end: number }) =>
+    void fs.createReadStream(filePath, part).on('error', () => res.destroy()).pipe(res);
 
   if (range) {
     const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
@@ -230,7 +237,7 @@ function streamFileWithRange(
           res.end();
           return;
         }
-        fs.createReadStream(filePath, { start, end }).pipe(res);
+        send({ start, end });
         return;
       }
       res.writeHead(416, { 'Content-Range': `bytes */${total}`, ...corsHeaders });
@@ -249,7 +256,7 @@ function streamFileWithRange(
     res.end();
     return;
   }
-  fs.createReadStream(filePath).pipe(res);
+  send();
 }
 
 export async function handleSubsonicRequest(
@@ -549,126 +556,95 @@ export async function handleSubsonicRequest(
     const localDir = path.join(quranDir, parsed.reciter.id);
     const localPath = path.join(localDir, fileName);
 
-    if (fs.existsSync(localPath)) {
+    const have = fs.statSync(localPath, { throwIfNoEntry: false })?.size ?? 0;
+    if (have === parsed.reciter.bytes[parsed.surah - 1]) {
       streamFileWithRange(req, res, localPath, corsHeaders);
       return true;
     }
 
-    const fetchFn = opts.fetchFn ?? fetch;
-    const upstreamUrl = surahUrl(parsed.reciter, parsed.surah);
+    let tmpPath = '';
+    let keep: fs.WriteStream | null = null;
     try {
-      const waiting = new AbortController();
-      const timer = setTimeout(() => waiting.abort(new Error('no answer in 30 seconds')), 30_000);
       // A seek into a surah not kept yet is passed on: the whole of it from the start is not what was asked for.
       const seek = req.headers.range && !/^bytes=0-$/.test(req.headers.range.trim()) ? req.headers.range : undefined;
-      const upstream = await fetchFn(upstreamUrl, {
-        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-        signal: waiting.signal,
-        ...(seek ? { headers: { Range: seek } } : {}),
-      }).finally(() => clearTimeout(timer));
+      const upstream = await answerTo(
+        surahUrl(parsed.reciter, parsed.surah),
+        { method: req.method === 'HEAD' ? 'HEAD' : 'GET', ...(seek ? { headers: { Range: seek } } : {}) },
+        opts.fetchFn,
+        opts.patienceMs,
+      );
+      if (!upstream.ok) throw new Error(`the source answered ${upstream.status}`);
       const partial = upstream.status === 206;
-      if (!upstream.ok) {
-        reply({ error: { code: 0, message: `Upstream audio returned ${upstream.status}.` } }, 'failed');
+      const said = sizeOf(upstream);
+      // Not the size it had when the sizes here were read, but the one it has now: the source has put another file there.
+      if (have > 0 && have === said) {
+        void upstream.body?.cancel().catch(() => {});
+        streamFileWithRange(req, res, localPath, corsHeaders);
         return true;
       }
-      const upstreamLen = upstream.headers.get('content-length');
-      const headers: Record<string, string> = {
+      const length = upstream.headers.get('content-encoding') ? null : upstream.headers.get('content-length');
+      res.writeHead(partial ? 206 : 200, {
         'Content-Type': 'audio/mpeg',
         'Accept-Ranges': 'bytes',
-        ...(upstreamLen ? { 'Content-Length': upstreamLen } : {}),
+        ...(length ? { 'Content-Length': length } : {}),
         ...(partial ? { 'Content-Range': upstream.headers.get('content-range') ?? '' } : {}),
         ...corsHeaders,
-      };
-      if (req.method === 'HEAD') {
-        res.writeHead(partial ? 206 : 200, headers);
+      });
+      if (req.method === 'HEAD' || !upstream.body) {
         res.end();
         return true;
       }
 
-      // Stream chunks immediately to the client while teeing to a temp cache file.
-      let tmpPath: string | null = null;
-      let cacheStream: fs.WriteStream | null = null;
-      try {
-        if (partial) throw new Error('a part is not kept');
-        fs.mkdirSync(localDir, { recursive: true });
-        tmpPath = `${localPath}.tmp.${process.pid}.${Date.now()}`;
-        cacheStream = fs.createWriteStream(tmpPath);
-        cacheStream.on('error', () => {
-          cacheStream = null;
-        });
-      } catch {
-        tmpPath = null;
-        cacheStream = null;
-      }
-
-      res.writeHead(partial ? 206 : 200, headers);
-      if (upstream.body) {
-        const reader = upstream.body.getReader();
-        let aborted = false;
-        let received = 0;
-        res.once('close', () => {
-          if (!res.writableEnded) {
-            aborted = true;
-            void reader.cancel().catch(() => {});
-          }
-        });
+      // To the player as it comes, and to a file beside it. A disk that is full or not to be written to stops only the file.
+      if (!partial) {
         try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) {
-              const chunk = Buffer.from(value);
-              received += chunk.length;
-              if (cacheStream) cacheStream.write(chunk);
-              // At the player's pace: al-Baqarah is over a hundred megabytes, and a small server holds it all otherwise.
-              if (!res.destroyed && !res.write(chunk)) {
-                await new Promise<void>(resolve => {
-                  const go = () => {
-                    res.off('drain', go);
-                    res.off('close', go);
-                    resolve();
-                  };
-                  res.on('drain', go);
-                  res.on('close', go);
-                });
-              }
-            }
-          }
-          if (cacheStream && tmpPath && !aborted && (!upstreamLen || received === Number(upstreamLen))) {
-            await new Promise<void>(resolve => cacheStream!.end(() => resolve()));
-            try {
-              fs.renameSync(tmpPath, localPath);
-            } catch {
-              fs.rmSync(tmpPath, { force: true });
-            }
-          } else if (tmpPath) {
-            cacheStream?.destroy();
-            fs.rmSync(tmpPath, { force: true });
-          }
-          if (!res.writableEnded) res.end();
+          fs.mkdirSync(localDir, { recursive: true });
+          tmpPath = `${localPath}.tmp.${process.pid}.${Date.now()}`;
+          keep = fs.createWriteStream(tmpPath).on('error', () => {
+            keep = null;
+          });
         } catch {
-          cacheStream?.destroy();
-          if (tmpPath) fs.rmSync(tmpPath, { force: true });
-          if (!res.writableEnded) res.end();
-        }
-      } else {
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        res.end(buf);
-        if (tmpPath) {
-          try {
-            fs.writeFileSync(tmpPath, buf);
-            fs.renameSync(tmpPath, localPath);
-          } catch {
-            fs.rmSync(tmpPath, { force: true });
-          }
+          tmpPath = '';
         }
       }
-      return true;
+      let received = 0;
+      for await (const chunk of chunksOf(upstream.body, opts.patienceMs)) {
+        if (res.destroyed) break;
+        received += chunk.length;
+        keep?.write(chunk);
+        // At the player's pace: al-Baqarah is over a hundred megabytes, and a small server holds it all otherwise.
+        if (!res.write(chunk)) {
+          await new Promise<void>(resolve => {
+            const go = () => {
+              res.off('drain', go);
+              res.off('close', go);
+              resolve();
+            };
+            res.on('drain', go);
+            res.on('close', go);
+          });
+        }
+      }
+      if (length && received !== Number(length)) throw new Error(`${received} of ${length} bytes came`);
+      const whole = !partial && received === (said ?? parsed.reciter.bytes[parsed.surah - 1]);
+      if (keep && whole) {
+        const file: fs.WriteStream = keep;
+        await new Promise<void>(resolve => file.once('close', resolve).end());
+        if (keep) fs.renameSync(tmpPath, localPath);
+      }
+      res.end();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      reply({ error: { code: 0, message: `Could not fetch audio: ${msg}` } }, 'failed');
-      return true;
+      // Something was sent already: a second answer cannot follow it, and an end would pass for the whole surah.
+      if (res.headersSent || res.destroyed) res.destroy();
+      // Without the source, what is kept is better than nothing.
+      else if (have > 0) streamFileWithRange(req, res, localPath, corsHeaders);
+      else reply({ error: { code: 0, message: `Could not fetch audio: ${failureReason(err)}` } }, 'failed');
+    } finally {
+      const file = keep as fs.WriteStream | null;
+      if (file && !file.closed) await new Promise<void>(resolve => file.once('close', resolve).destroy());
+      if (tmpPath) fs.rmSync(tmpPath, { force: true });
     }
+    return true;
   }
 
   reply({ error: { code: 0, message: `Unsupported Subsonic endpoint "${endpoint}".` } }, 'failed');

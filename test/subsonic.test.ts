@@ -6,10 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createMihrabServer } from '../src/commands/serve.js';
+import { reciterById } from '../src/quran/catalog.js';
 
 describe('OpenSubsonic / Subsonic Quran tilawah API', () => {
   const tmpCache = fs.mkdtempSync(path.join(os.tmpdir(), 'mihrab-subsonic-'));
-  const fakeMp3 = Buffer.from('ID3FAKE-MP3-PAYLOAD-0123456789');
+  /** Of the size the catalogue has for it: what is kept is held to that. */
+  const fakeMp3 = Buffer.alloc(reciterById('balilah')!.bytes[0]!, 'ID3FAKE-MP3-PAYLOAD-0123456789');
   let upstreamCalls = 0;
 
   const server = createMihrabServer(

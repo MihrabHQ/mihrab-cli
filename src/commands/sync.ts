@@ -78,6 +78,8 @@ export async function runSync(cfg: MihrabConfig, opts: SyncOptions): Promise<str
     targets = loc.kind === 'authority' ? [loc.authority] : [];
   }
 
+  const fetchFn = opts.fetchFn ?? fetch;
+  const inTime: typeof fetch = (url, init) => fetchFn(url, { ...init, signal: AbortSignal.timeout(20_000) });
   const results: SyncEntry[] = [];
   for (const authority of targets) {
     await loadAuthority(authority, env);
@@ -85,7 +87,7 @@ export async function runSync(cfg: MihrabConfig, opts: SyncOptions): Promise<str
       const res = await fetchLatestCorrections({
         authority,
         baseUrl: opts.baseUrl,
-        fetch: opts.fetchFn,
+        fetch: inTime,
         apply: true,
       });
       if (res.status === 'updated') {
@@ -124,12 +126,12 @@ export async function runSync(cfg: MihrabConfig, opts: SyncOptions): Promise<str
       results.push({
         authority,
         status: 'error',
-        detail: err instanceof Error ? err.message : String(err),
+        detail: failureReason(err),
       });
     }
   }
 
-  results.push(await syncHijri(opts.fetchFn ?? fetch, env));
+  results.push(await syncHijri(fetchFn, env));
 
   if (opts.json) {
     return JSON.stringify(results, null, 2);

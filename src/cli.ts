@@ -1,25 +1,6 @@
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { Authority } from 'mihrab-methods/core';
-import { runCompletions } from './commands/completions.js';
-import { runInit } from './commands/init.js';
-import { runNext } from './commands/next.js';
-import { runCaldavSync } from './commands/nextcloud.js';
-import { runAuthorities, runPlaces } from './commands/places.js';
-import { runQibla } from './commands/qibla.js';
-import {
-  runQuranDownload,
-  runQuranReciters,
-  runQuranRemove,
-  runQuranStatus,
-} from './commands/quran.js';
-import { runRamadan } from './commands/ramadan.js';
-import { parsePrayersArg, runRange } from './commands/range.js';
-import { runServe } from './commands/serve.js';
-import { runSync } from './commands/sync.js';
-import { runToday } from './commands/today.js';
-import { runUpdate } from './commands/update.js';
-import { runWatch } from './commands/watch.js';
 import {
   coordinate,
   getCacheDir,
@@ -35,7 +16,9 @@ import {
 import { createStyle, shouldUseColor } from './format/ansi.js';
 import { OPTIONS, joinNegativeValues } from './options.js';
 import { VERSION } from './version.js';
-import { quranCatalog } from './quran/catalog.js';
+
+// A command's module is imported where the command is run, and never here: a status bar runs `mihrab next` every few
+// seconds, and was made to read the server, the MQTT client and the recitations each time (test/startup.test.ts).
 
 export function helpText(): string {
   return `mihrab — offline-first Islamic prayer times CLI (powered by mihrab-methods)
@@ -171,16 +154,19 @@ export async function main(argv: string[]): Promise<number> {
   const days = wholeNumber(v.days, '--days', 1, 365);
 
   if (cmd === 'completions') {
+    const { runCompletions } = await import('./commands/completions.js');
     process.stdout.write(`${runCompletions(arg1)}\n`);
     return 0;
   }
   if (cmd === 'quran') {
+    const { runQuranDownload, runQuranReciters, runQuranRemove, runQuranStatus } = await import('./commands/quran.js');
     const sub = (arg1 ?? 'status').toLowerCase();
     if (sub === 'reciters') {
       process.stdout.write(`${runQuranReciters({ quranDir: v['quran-dir'], json: Boolean(v.json), style })}\n`);
       return 0;
     }
     if (sub === 'catalog') {
+      const { quranCatalog } = await import('./quran/catalog.js');
       process.stdout.write(`${JSON.stringify(quranCatalog())}\n`);
       return 0;
     }
@@ -215,6 +201,7 @@ export async function main(argv: string[]): Promise<number> {
     throw new Error(`Unknown quran subcommand "${sub}". Expected: reciters, catalog, status, download, remove.`);
   }
   if (cmd === 'update') {
+    const { runUpdate } = await import('./commands/update.js');
     const live = !v.json && process.stderr.isTTY;
     const out = await runUpdate({
       check: v.check,
@@ -226,11 +213,13 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'authorities') {
+    const { runAuthorities } = await import('./commands/places.js');
     const out = await runAuthorities({ json: Boolean(v.json), style });
     process.stdout.write(`${out}\n`);
     return 0;
   }
   if (cmd === 'places') {
+    const { runPlaces } = await import('./commands/places.js');
     const limit = wholeNumber(v.limit, '--limit', 1, 100_000);
     const out = await runPlaces({
       query: arg1,
@@ -244,6 +233,7 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'init') {
+    const { runInit } = await import('./commands/init.js');
     const out = await runInit({ configPath, flags: flagCfg, style });
     process.stdout.write(`${out}\n`);
     return 0;
@@ -281,6 +271,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'next') {
+    const { runNext } = await import('./commands/next.js');
     const out = await runNext(cfg, {
       format: v.format,
       waybar: Boolean(v.waybar),
@@ -294,6 +285,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'week' || cmd === 'month') {
+    const { runRange } = await import('./commands/range.js');
     const out = await runRange(cfg, {
       kind: cmd,
       monthArg: cmd === 'month' ? arg1 : undefined,
@@ -311,6 +303,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'ramadan') {
+    const { runRamadan } = await import('./commands/ramadan.js');
     const out = await runRamadan(cfg, {
       yearArg: arg1,
       json: Boolean(v.json),
@@ -327,6 +320,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'qibla') {
+    const { runQibla } = await import('./commands/qibla.js');
     const out = await runQibla(cfg, {
       json: Boolean(v.json),
       plain: Boolean(v.plain),
@@ -337,6 +331,8 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'watch') {
+    const { runWatch } = await import('./commands/watch.js');
+    const { parsePrayersArg } = await import('./commands/range.js');
     await runWatch(cfg, {
       onPrayer: v['on-prayer'],
       notify: Boolean(v.notify),
@@ -357,6 +353,8 @@ export async function main(argv: string[]): Promise<number> {
       throw new Error(`Invalid --port "${portRaw}". Expected 1..65535.`);
     }
     const prayersRaw = v.prayers ?? process.env.MIHRAB_PRAYERS;
+    const { runServe } = await import('./commands/serve.js');
+    const { parsePrayersArg } = await import('./commands/range.js');
     await runServe(cfg, {
       host,
       port,
@@ -392,6 +390,8 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'caldav-sync') {
+    const { runCaldavSync } = await import('./commands/nextcloud.js');
+    const { parsePrayersArg } = await import('./commands/range.js');
     const { output, result } = await runCaldavSync(cfg, {
       url: v['caldav-url'] ?? process.env.MIHRAB_CALDAV_URL ?? '',
       username: v['caldav-user'] ?? process.env.MIHRAB_CALDAV_USER ?? '',
@@ -409,6 +409,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === 'sync') {
+    const { runSync } = await import('./commands/sync.js');
     const out = await runSync(cfg, {
       all: Boolean(v.all),
       authority: v.authority?.toLowerCase(),
@@ -420,6 +421,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   // Default: today / tomorrow / yesterday / YYYY-MM-DD
+  const { runToday } = await import('./commands/today.js');
   const out = await runToday(cfg, {
     dateArg: cmd,
     json: Boolean(v.json),

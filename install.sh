@@ -78,6 +78,8 @@ needs() {
   case $file in *-musl) echo ". On Alpine it needs libstdc++: apk add libstdc++" ;; esac
 }
 
+# To be read, and not opened.
+# shellcheck disable=SC2088
 profile() {
   case ${SHELL:-} in
     */zsh) echo "~/.zshrc" ;;

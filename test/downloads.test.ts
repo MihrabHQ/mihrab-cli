@@ -132,6 +132,8 @@ describe('a recitation that does not come whole', () => {
     }
     way = 'whole';
     assert.deepEqual(await play(), sound);
+    // The player has it all a moment before the file has its name.
+    for (let i = 0; i < 100 && !fs.existsSync(at()); i++) await new Promise(r => setTimeout(r, 50));
     assert.deepEqual(await kept(), ['108.mp3']);
     assert.deepEqual(await play(), sound);
     assert.equal((await fetch(`${base}/health`)).status, 200);

@@ -13,6 +13,16 @@
   $dir = if ($env:MIHRAB_DIR) { $env:MIHRAB_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\mihrab' }
   if (-not [Environment]::Is64BitOperatingSystem) { throw 'mihrab needs a 64-bit Windows.' }
 
+  # A program that was just downloaded and run is held for a moment by whatever
+  # looks through new files (Windows' own virus scanner): asked again for ten seconds.
+  $move = {
+    param($from, $to)
+    for ($try = 1; ; $try++) {
+      try { Move-Item $from $to -Force; return } catch { if ($try -ge 20) { throw } }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+
   New-Item -ItemType Directory -Force $dir | Out-Null
   $exe = Join-Path $dir 'mihrab.exe'
   $new = Join-Path $dir "new-$PID.exe"
@@ -27,10 +37,19 @@
     # Windows does not let go of a program that is running, but lets it be renamed.
     if (Test-Path $exe) {
       Remove-Item "$exe.old" -Force -ErrorAction SilentlyContinue
-      Move-Item $exe "$exe.old" -Force
+      & $move $exe "$exe.old"
     }
-    Move-Item $new $exe -Force
-    Remove-Item "$exe.old" -Force -ErrorAction SilentlyContinue
+    try {
+      & $move $new $exe
+    } catch {
+      # Never without a program: the one that was there goes back.
+      if (Test-Path "$exe.old") { & $move "$exe.old" $exe }
+      throw
+    }
+    for ($try = 1; (Test-Path "$exe.old") -and $try -le 10; $try++) {
+      if ($try -gt 1) { Start-Sleep -Milliseconds 300 }
+      Remove-Item "$exe.old" -Force -ErrorAction SilentlyContinue
+    }
   } finally {
     Remove-Item $new -Force -ErrorAction SilentlyContinue
   }

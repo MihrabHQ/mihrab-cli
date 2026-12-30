@@ -133,19 +133,36 @@ async function save(res: Response, file: string, onProgress?: (percent: number) 
   return hash.digest('hex');
 }
 
+/**
+ * A rename on Windows, asked again for ten seconds: a program that was just
+ * written and run is held for a moment by whatever looks through new files.
+ */
+async function renameHeld(from: string, to: string): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      if (tries === 20 || !['EBUSY', 'EPERM', 'EACCES'].includes(code)) throw err;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+}
+
 /** Windows does not let go of a program that is running, but lets it be renamed. */
-function replace(file: string, by: string): void {
+async function replace(file: string, by: string): Promise<void> {
   if (process.platform !== 'win32') {
     fs.renameSync(by, file);
     return;
   }
   const old = `${file}.old`;
   fs.rmSync(old, { force: true });
-  fs.renameSync(file, old);
+  await renameHeld(file, old);
   try {
-    fs.renameSync(by, file);
+    await renameHeld(by, file);
   } catch (err) {
-    fs.renameSync(old, file);
+    await renameHeld(old, file);
     throw err;
   }
 }
@@ -183,7 +200,7 @@ export async function runUpdate(opts: UpdateOptions): Promise<string> {
     }
     const runs = (opts.versionOf ?? (f => execFileSync(f, ['--version'], { encoding: 'utf8', timeout: 30_000 }).trim()))(fresh);
     if (runs !== latest) throw new Error(`What was downloaded says it is "${runs}". Nothing was changed.`);
-    replace(file, fresh);
+    await replace(file, fresh);
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
     if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {

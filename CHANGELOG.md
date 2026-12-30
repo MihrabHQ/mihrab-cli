@@ -4,6 +4,9 @@ All notable changes to `mihrab-cli` are recorded here.
 
 ## Unreleased
 
+### Fixed
+- Windows: updating, by the install line or `mihrab update`, no longer stops when a virus scanner still holds the new program: it tries again for ten seconds. The install line puts the version you had back if that is not enough; before, it could leave you without `mihrab`.
+
 ## 0.2.1 (2026-12-24)
 
 ### Fixed

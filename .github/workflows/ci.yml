@@ -80,6 +80,20 @@ jobs:
           $env:MIHRAB_DIR = "$env:RUNNER_TEMP\bin5"
           Get-Content -Raw install.ps1 | Invoke-Expression
           mihrab --version
+      # A virus scanner that does not let go of the new program: the one that was there goes back.
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:MIHRAB_DIR = "$env:RUNNER_TEMP\bin5"
+          $job = Start-Job -ArgumentList $env:MIHRAB_DIR { param($dir)
+            while (-not ($f = Get-ChildItem "$dir\new-*.exe" -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 20 }
+            while (-not $h) { try { $h = [IO.File]::Open($f.FullName, 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 5 } }
+            Start-Sleep 60 }
+          $said = $null
+          try { Get-Content -Raw install.ps1 | Invoke-Expression } catch { $said = "$_" }
+          if (-not $said) { throw 'The install did not say that it failed.' }
+          & "$env:MIHRAB_DIR\mihrab.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
   # The tests, the program and the install line, one after another on the one Mac.
   macos:

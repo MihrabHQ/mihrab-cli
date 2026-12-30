@@ -18,7 +18,18 @@ try {
 } finally {
   fs.writeFileSync(file, kept);
 }
-const run = (...args) => execFileSync(bin, args, { encoding: 'utf8', cwd: dir }).trim();
+const run = (...args) => {
+  for (let tries = 1; ; tries++) {
+    try {
+      return execFileSync(bin, args, { encoding: 'utf8', cwd: dir }).trim();
+    } catch (err) {
+      // GitHub that did not answer is not a fault here: asked again, twice. Anything else fails at once.
+      if (tries === 3 || !/could not be asked for|could not be downloaded: (?!HTTP 4)/.test(String(err.stderr))) throw err;
+      console.log(String(err.stderr).trim(), '— again');
+      execFileSync(process.execPath, ['-e', 'setTimeout(() => {}, 15000)']);
+    }
+  }
+};
 assert.equal(run('--version'), '0.0.1');
 const { latest, newer, installedBy } = JSON.parse(run('update', '--check', '--json'));
 assert.ok(newer);
